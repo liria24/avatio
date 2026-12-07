@@ -6,21 +6,9 @@ export const secretDefinitions = [
         required: true,
         purpose: 'Better Auth session and token signing',
     },
-    {
-        key: 'BOOTH_PROXY_URL',
-        required: false,
-        purpose: 'Optional BOOTH provider proxy',
-    },
-    {
-        key: 'TWITTER_CLIENT_SECRET',
-        required: true,
-        purpose: 'Twitter OAuth client credential',
-    },
-    {
-        key: 'OG_IMAGE_SECRET',
-        required: true,
-        purpose: 'OG image request authentication',
-    },
+    { key: 'BOOTH_PROXY_URL', required: false, purpose: 'Optional BOOTH provider proxy' },
+    { key: 'TWITTER_CLIENT_SECRET', required: true, purpose: 'Twitter OAuth client credential' },
+    { key: 'OG_IMAGE_SECRET', required: true, purpose: 'OG image request authentication' },
     {
         key: 'LIRIA_DISCORD_ENDPOINT',
         required: false,
@@ -74,9 +62,8 @@ const avatioSecretsSchema = z
         GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN: optionalNonEmpty,
     })
     .superRefine((value, context) => {
-        if (Boolean(value.LIRIA_DISCORD_ENDPOINT) === Boolean(value.LIRIA_DISCORD_ACCESS_TOKEN)) {
+        if (Boolean(value.LIRIA_DISCORD_ENDPOINT) === Boolean(value.LIRIA_DISCORD_ACCESS_TOKEN))
             return
-        }
         context.addIssue({
             code: 'custom',
             path: [
@@ -89,7 +76,6 @@ const avatioSecretsSchema = z
     })
 
 export type AvatioSecrets = z.infer<typeof avatioSecretsSchema>
-
 export interface ConfigurationIssue {
     name: string
     reason: string
@@ -100,7 +86,6 @@ export const validateSecrets = (
 ): { success: true; value: AvatioSecrets } | { success: false; issues: ConfigurationIssue[] } => {
     const result = avatioSecretsSchema.safeParse(input)
     if (result.success) return { success: true, value: result.data }
-
     return {
         success: false,
         issues: result.error.issues.map((issue) => ({

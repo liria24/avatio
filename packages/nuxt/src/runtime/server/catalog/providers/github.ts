@@ -4,29 +4,15 @@ import {
     matchGithubCatalogUrl,
 } from '@avatio/nuxt/runtime/catalog/references'
 
-import type { ProviderHttpClient, ProviderHttpResponse, ResolvePublisherSource } from './http'
-import { isConfirmedWithdrawalStatus, withdrawalErrorKind } from './http'
+import {
+    fetchProviderJson,
+    type ProviderHttpClient,
+    type ProviderHttpResponse,
+    type ResolvePublisherSource,
+} from './http'
 
 interface GithubRepoResponse {
-    repo: {
-        name: string
-        repo: string
-        description: string
-        stars: number
-        forks: number
-    }
-}
-
-interface GithubContributorsResponse {
-    contributors: { username: string; contributions: number }[]
-}
-
-interface GithubLatestReleaseResponse {
-    release: { tag: string }
-}
-
-interface GithubReadmeResponse {
-    markdown: string
+    repo: { name: string; repo: string; description: string; stars: number; forks: number }
 }
 
 export interface GithubProviderOptions {
@@ -59,39 +45,28 @@ export class GithubCatalogProvider implements CatalogProvider {
             : null
         if (!canonical)
             return { status: 'transient_error', errorKind: 'provider-reference-mismatch' }
-        const repositoryUrl = new URL(`repos/${canonical.externalId}`, this.#apiBaseUrl).href
-        let repositoryResponse: ProviderHttpResponse<GithubRepoResponse>
-        try {
-            repositoryResponse = await this.options.http.get<GithubRepoResponse>(repositoryUrl)
-        } catch {
-            return { status: 'transient_error', errorKind: 'provider-network-error' }
-        }
 
-        if (isConfirmedWithdrawalStatus(repositoryResponse.status))
-            return {
-                status: 'withdrawn',
-                errorKind: withdrawalErrorKind(repositoryResponse.status),
-            }
-        if (!repositoryResponse.ok)
-            return {
-                status: 'transient_error',
-                errorKind: `provider-http-${repositoryResponse.status}`,
-            }
-        if (!repositoryResponse.data?.repo)
+        const repositoryUrl = new URL(`repos/${canonical.externalId}`, this.#apiBaseUrl).href
+        const fetched = await fetchProviderJson<GithubRepoResponse>(
+            this.options.http,
+            repositoryUrl,
+        )
+        if (!fetched.ok) return fetched.failure
+        const repository = fetched.data.repo
+        const owner = repository?.repo.split('/')[0]
+        if (!repository || !owner)
             return { status: 'transient_error', errorKind: 'provider-invalid-success-response' }
 
         const [contributorsResult, releaseResult, readmeResult] = await Promise.allSettled([
-            this.options.http.get<GithubContributorsResponse>(`${repositoryUrl}/contributors`),
-            this.options.http.get<GithubLatestReleaseResponse>(`${repositoryUrl}/releases/latest`),
-            this.options.http.get<GithubReadmeResponse>(`${repositoryUrl}/readme`),
+            this.options.http.get<{ contributors: { username: string; contributions: number }[] }>(
+                `${repositoryUrl}/contributors`,
+            ),
+            this.options.http.get<{ release: { tag: string } }>(`${repositoryUrl}/releases/latest`),
+            this.options.http.get<{ markdown: string }>(`${repositoryUrl}/readme`),
         ])
         const contributors = optionalData(contributorsResult)
         const release = optionalData(releaseResult)
         const readme = optionalData(readmeResult)
-        const repository = repositoryResponse.data.repo
-        const owner = repository.repo.split('/')[0]
-        if (!owner)
-            return { status: 'transient_error', errorKind: 'provider-invalid-success-response' }
 
         const publisherSourceId = await this.options.resolvePublisherSource({
             providerKey: this.key,

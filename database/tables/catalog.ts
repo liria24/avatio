@@ -19,7 +19,7 @@ import {
     uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
 
-import { boolean, now, timestamp, uuid } from './columns'
+import { boolean, fk, now, timestamp, timestamps, uuid } from './columns'
 import { publisherSources } from './publishers'
 
 /** Provider-owned values surfaced for generic admission management. */
@@ -72,16 +72,15 @@ export const catalogItems = snakeCase.table(
     'catalog_items',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         displayNameOverride: text(),
         categoryOverride: text({ enum: itemCategories }),
         categoryOverrideOrigin: text({ enum: categoryOverrideOrigins }),
     },
-    (table) => [index('catalog_items_display_name_override_idx').on(table.displayNameOverride)],
+    (table) => [
+        index('catalog_items_display_name_override_idx').on(table.displayNameOverride),
+        index('catalog_items_created_at_idx').on(table.createdAt, table.id),
+    ],
 )
 
 /** Provider source, provider snapshot, availability, and synchronization state. */
@@ -89,11 +88,7 @@ export const itemSources = snakeCase.table(
     'item_sources',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         itemId: text().notNull(),
         publisherSourceId: text(),
         providerKey: text().notNull(),
@@ -123,24 +118,21 @@ export const itemSources = snakeCase.table(
         index('item_sources_item_id_idx').on(table.itemId),
         index('item_sources_publisher_source_id_idx').on(table.publisherSourceId),
         index('item_sources_due_lease_idx').on(table.nextCheckAt, table.syncLeaseUntil),
+        index('item_sources_primary_avail_pop_idx')
+            .on(table.availability, table.popularityCount, table.itemId)
+            .where(sql`${table.primary} = 1`),
+        index('item_sources_provider_avail_idx').on(table.providerKey, table.availability),
         uniqueIndex('item_sources_provider_external_uidx').on(table.providerKey, table.externalId),
         uniqueIndex('item_sources_primary_item_uidx')
             .on(table.itemId)
             .where(sql`${table.primary} = 1`),
-        foreignKey({
-            name: 'item_sources_item_id_fkey',
-            columns: [table.itemId],
-            foreignColumns: [catalogItems.id],
-        })
-            .onDelete('restrict')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'item_sources_publisher_source_id_fkey',
-            columns: [table.publisherSourceId],
-            foreignColumns: [publisherSources.id],
-        })
-            .onDelete('set null')
-            .onUpdate('cascade'),
+        fk('item_sources_item_id_fkey', table.itemId, catalogItems.id, 'restrict'),
+        fk(
+            'item_sources_publisher_source_id_fkey',
+            table.publisherSourceId,
+            publisherSources.id,
+            'set null',
+        ),
     ],
 )
 
@@ -163,27 +155,11 @@ export const catalogItemClassifications = snakeCase.table(
         retryAt: timestamp(),
         leaseToken: text(),
         leaseUntil: timestamp(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
     },
     (table) => [
         index('catalog_item_classifications_source_id_idx').on(table.sourceId),
-        foreignKey({
-            name: 'catalog_item_classifications_item_id_fkey',
-            columns: [table.itemId],
-            foreignColumns: [catalogItems.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'catalog_item_classifications_source_id_fkey',
-            columns: [table.sourceId],
-            foreignColumns: [itemSources.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('catalog_item_classifications_item_id_fkey', table.itemId, catalogItems.id),
+        fk('catalog_item_classifications_source_id_fkey', table.sourceId, itemSources.id),
     ],
 )

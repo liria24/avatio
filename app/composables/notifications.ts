@@ -1,7 +1,6 @@
-const _useNotifications = () => {
+export const useNotifications = createSharedComposable(() => {
     const { loggedIn } = useUserSession()
     const localePath = useLocalePath()
-
     const { data, status, refresh } = useFetch('/api/notifications', {
         key: 'notifications',
         dedupe: 'defer',
@@ -10,11 +9,7 @@ const _useNotifications = () => {
         getCachedData: (key, n, ctx) =>
             ctx.cause !== 'refresh:manual' ? n.payload.data[key] : n.static.data[key],
     })
-
     const all = computed(() => data.value.data)
-    const unread = computed(() => all.value.filter((n) => !n.readAt))
-    const unreadCount = computed(() => data.value.unread)
-
     const setRead = async (id: string, read: boolean) => {
         try {
             await $fetch(`/api/notifications/${read ? 'read' : 'unread'}`, {
@@ -28,22 +23,16 @@ const _useNotifications = () => {
         }
     }
     const markAsRead = (id: string) => setRead(id, true)
-    const markAsUnread = (id: string) => setRead(id, false)
-
-    const open = (id: string, actionUrl: string | null) => {
-        void markAsRead(id)
-        if (actionUrl) void navigateTo(localePath({ path: actionUrl }))
-    }
-
     return {
         all,
-        unread,
-        unreadCount,
+        unread: computed(() => all.value.filter((n) => !n.readAt)),
+        unreadCount: computed(() => data.value.unread),
         status,
         markAsRead,
-        markAsUnread,
-        open,
+        markAsUnread: (id: string) => setRead(id, false),
+        open: (id: string, actionUrl: string | null) => {
+            void markAsRead(id)
+            if (actionUrl) void navigateTo(localePath({ path: actionUrl }))
+        },
     }
-}
-
-export const useNotifications = createSharedComposable(_useNotifications)
+})

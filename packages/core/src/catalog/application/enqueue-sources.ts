@@ -22,34 +22,45 @@ export const enqueueDueCatalogSources = async ({
     now = new Date(),
     leaseDurationMs = 30 * 60 * 1000,
 }: EnqueueDueSourcesInput): Promise<EnqueueDueSourcesResult> => {
-    const claimed: SourceLease[] = []
-    const enqueued: ItemSourceId[] = []
-    const failed: ItemSourceId[] = []
-    const uniqueSourceIds = new Set(sourceIds)
-
-    for (const sourceId of uniqueSourceIds) {
-        const lease = await repository.claimDueSource(
-            sourceId,
-            now,
-            new Date(now.getTime() + leaseDurationMs),
+    const uniqueSourceIds = [...new Set(sourceIds)]
+    const leaseUntil = new Date(now.getTime() + leaseDurationMs)
+    const claimed = (
+        await Promise.all(
+            uniqueSourceIds.map((sourceId) => repository.claimDueSource(sourceId, now, leaseUntil)),
         )
-        if (!lease) continue
-        claimed.push(lease)
+    ).filter((lease): lease is SourceLease => lease !== null)
 
+    if (!claimed.length) return { claimed: [], enqueued: [], failed: [] }
+
+    const messages = claimed.map((lease) => ({
+        version: 2 as const,
+        type: 'catalog.sync-source' as const,
+        sourceId: lease.sourceId,
+        leaseToken: lease.token,
+    }))
+
+    if (queue.enqueueBatch) {
         try {
-            await queue.enqueue({
-                version: 2,
-                type: 'catalog.sync-source',
-                sourceId,
-                leaseToken: lease.token,
-            })
-            enqueued.push(sourceId)
+            await queue.enqueueBatch(messages)
+            return { claimed, enqueued: claimed.map((lease) => lease.sourceId), failed: [] }
         } catch {
-            failed.push(sourceId)
-            await repository.releaseSourceLease(lease)
+            await Promise.all(claimed.map((lease) => repository.releaseSourceLease(lease)))
+            return { claimed, enqueued: [], failed: claimed.map((lease) => lease.sourceId) }
         }
     }
 
+    const enqueued: ItemSourceId[] = []
+    const failed: ItemSourceId[] = []
+    for (let i = 0; i < claimed.length; i += 1) {
+        const lease = claimed[i]!
+        try {
+            await queue.enqueue(messages[i]!)
+            enqueued.push(lease.sourceId)
+        } catch {
+            failed.push(lease.sourceId)
+            await repository.releaseSourceLease(lease)
+        }
+    }
     return { claimed, enqueued, failed }
 }
 

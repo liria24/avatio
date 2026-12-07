@@ -5,48 +5,26 @@ interface AppSettings {
     ownerWarningBannerDismissed?: boolean
 }
 
-const DEFAULT_SETTINGS: AppSettings = {
-    cookiesConsent: false,
-    ownerWarningBannerDismissed: false,
-}
-
-const STORAGE_KEY = 'avatio-settings'
-
 let settingsRef: RemovableRef<AppSettings> | null = null
-
-const useAppSettings = () => {
-    if (!settingsRef)
-        settingsRef = useLocalStorage<AppSettings>(STORAGE_KEY, DEFAULT_SETTINGS, {
-            mergeDefaults: true,
-        })
-
-    return {
-        settings: settingsRef,
-    }
-}
+const useAppSettings = () =>
+    (settingsRef ??= useLocalStorage<AppSettings>(
+        'avatio-settings',
+        { cookiesConsent: false, ownerWarningBannerDismissed: false },
+        { mergeDefaults: true },
+    ))
 
 export const useCookiesConsent = () => {
-    const { settings } = useAppSettings()
-
-    const giveConsent = () => {
-        settings.value.cookiesConsent = true
-    }
-
+    const settings = useAppSettings()
     return {
         consented: computed(() => settings.value.cookiesConsent),
-        giveConsent,
+        giveConsent: () => (settings.value.cookiesConsent = true),
     }
 }
 
 export const useOwnerWarningBanner = () => {
-    const { settings } = useAppSettings()
-
-    const dismissBanner = () => {
-        settings.value.ownerWarningBannerDismissed = true
-    }
-
+    const settings = useAppSettings()
     return {
         dismissed: computed(() => settings.value.ownerWarningBannerDismissed),
-        dismissBanner,
+        dismissBanner: () => (settings.value.ownerWarningBannerDismissed = true),
     }
 }

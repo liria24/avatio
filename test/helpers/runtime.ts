@@ -18,65 +18,75 @@ import { createTestAuth } from './auth'
 
 const sourceRoot = resolve(import.meta.dirname, '../..')
 const fixtureOrigin = 'http://localhost:3000'
-// Nuxt's component scanner requires fixtures and the linked node_modules on the same Windows drive.
 const fixtureParent = join(sourceRoot, '.data')
 const fixturePrefix = join(fixtureParent, 'avatio-http-')
+const passthroughEnv = [
+    'PATH',
+    'Path',
+    'HOME',
+    'USERPROFILE',
+    'SYSTEMROOT',
+    'SystemRoot',
+    'TEMP',
+    'TMP',
+    'COMSPEC',
+]
+const copiedPaths = [
+    'app',
+    'layers',
+    'server',
+    'shared',
+    'database',
+    'drizzle',
+    'config',
+    'deployment',
+    'scripts',
+    'packages',
+    'i18n',
+    'public',
+    'content',
+    'package.json',
+    'files.config.ts',
+    'nuxt.config.ts',
+    'vite.config.ts',
+    'bunfig.toml',
+]
 
-const childEnvironment = () => {
-    const env: NodeJS.ProcessEnv = {}
-    for (const name of [
-        'PATH',
-        'Path',
-        'HOME',
-        'USERPROFILE',
-        'SYSTEMROOT',
-        'SystemRoot',
-        'TEMP',
-        'TMP',
-        'COMSPEC',
-    ])
-        if (process.env[name]) env[name] = process.env[name]
-    return {
-        ...env,
-        NODE_ENV: 'development',
-        CI: '1',
-        VITEST: '1',
-        NUXT_TELEMETRY_DISABLED: '1',
-        // Nitro's supported TCP dev-worker transport also works in Unix-socket-restricted executors.
-        NITRO_NO_UNIX_SOCKET: '1',
-        NODE_OPTIONS: `--max-old-space-size=4096 --import=${pathToFileURL(join(sourceRoot, 'test/helpers/runtimeNetwork.mjs')).href}`,
-    }
-}
+const childEnvironment = (): NodeJS.ProcessEnv => ({
+    ...Object.fromEntries(
+        passthroughEnv.filter((k) => process.env[k]).map((k) => [k, process.env[k]]),
+    ),
+    NODE_ENV: 'development',
+    CI: '1',
+    VITEST: '1',
+    NUXT_TELEMETRY_DISABLED: '1',
+    NITRO_NO_UNIX_SOCKET: '1',
+    NODE_OPTIONS: `--max-old-space-size=4096 --import=${pathToFileURL(join(sourceRoot, 'test/helpers/runtimeNetwork.mjs')).href}`,
+})
 
 const stopChild = async (child: ChildProcess) => {
-    const signalGroup = (signal: NodeJS.Signals) => {
-        if (process.platform !== 'win32' && child.pid) {
-            try {
-                process.kill(-child.pid, signal)
-            } catch (error) {
-                if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-            }
-        } else child.kill(signal)
+    const signal = (sig: NodeJS.Signals) => {
+        if (process.platform === 'win32' || !child.pid) return child.kill(sig)
+        try {
+            process.kill(-child.pid, sig)
+        } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e
+        }
     }
-    if (child.exitCode !== null) {
-        signalGroup('SIGTERM')
-        return
-    }
-    const exited = new Promise<void>((resolveExit) => child.once('exit', () => resolveExit()))
-    signalGroup('SIGTERM')
+    if (child.exitCode !== null) return signal('SIGTERM')
+    const exited = new Promise<void>((r) => child.once('exit', () => r()))
+    signal('SIGTERM')
     await Promise.race([exited, delay(5_000)])
     if (child.exitCode === null) {
-        signalGroup('SIGKILL')
+        signal('SIGKILL')
         await exited
     }
 }
 
 export const startTestRuntime = async () => {
-    // Leave time for failure logs and child cleanup before the 120-second HTTP hook expires.
     const deadline = Date.now() + 110_000
     await mkdir(fixtureParent, { recursive: true })
     const root = await mkdtemp(fixturePrefix)
-    // Never recursively delete a caller-supplied path or the normal workspace/local state.
     if (dirname(root) !== fixtureParent || !root.startsWith(fixturePrefix))
         throw new Error('Unsafe test root')
     let child: ChildProcess | undefined
@@ -87,90 +97,52 @@ export const startTestRuntime = async () => {
         await rm(root, { recursive: true, force: true })
     }
     try {
-        let occupied = false
-        try {
-            await fetch(fixtureOrigin, { signal: AbortSignal.timeout(1_000) })
-            occupied = true
-        } catch {
-            /* No existing listener. */
-        }
-        if (occupied) throw new Error('Test port 3000 is occupied; refusing to use an existing app')
-        for (const path of [
-            'app',
-            'layers',
-            'server',
-            'shared',
-            'database',
-            'drizzle',
-            'config',
-            'deployment',
-            'scripts',
-            'packages',
-            'i18n',
-            'public',
-            'content',
-            'package.json',
-            'files.config.ts',
-            'nuxt.config.ts',
-            'vite.config.ts',
-            'bunfig.toml',
-        ])
-            await cp(join(sourceRoot, path), join(root, path), { recursive: true })
+        if (
+            await fetch(fixtureOrigin, { signal: AbortSignal.timeout(1_000) }).then(
+                () => true,
+                () => false,
+            )
+        )
+            throw new Error('Test port 3000 is occupied; refusing to use an existing app')
+        for (const p of copiedPaths)
+            await cp(join(sourceRoot, p), join(root, p), { recursive: true })
         await symlink(
             join(sourceRoot, 'node_modules'),
             join(root, 'node_modules'),
             process.platform === 'win32' ? 'junction' : 'dir',
         )
-        const applicationConfig = await readFile(join(root, 'nuxt.config.ts'), 'utf8')
-        await writeFile(join(root, 'application.config.ts'), applicationConfig)
-        await writeFile(
-            join(root, 'nuxt.config.ts'),
-            `
-import application from './application.config.ts'
-export default defineNuxtConfig({
-    ...application,
-    devtools: { enabled: false },
-    fonts: { providers: { google: false, googleicons: false, bunny: false, fontshare: false, fontsource: false, adobe: false } },
-    pwa: { ...application.pwa, disable: true },
-})
-`,
-        )
-        await writeFile(join(root, '.env'), '')
         const marker = randomUUID()
-        await writeFile(
-            join(root, 'server/middleware/00-test-fixture.ts'),
-            `export default defineEventHandler(event => {
-                setResponseHeader(event, 'x-avatio-test-fixture', ${JSON.stringify(marker)})
-                const cloudflare = event.context.cloudflare ??= {}
-                cloudflare.env = {
-                    ...cloudflare.env,
-                    FLAGS: {
-                        async getBooleanValue(key, fallback) {
-                            return key === 'item-points'
-                                ? getHeader(event, 'x-fixture-item-points') !== 'off'
-                                : fallback
-                        },
-                    },
-                }
-            })`,
-        )
-        for (const document of ['terms', 'privacy-policy']) {
-            const path = join(root, `content/ja/${document}.md`)
-            const content = await readFile(path, 'utf8')
-            await writeFile(
-                path,
-                content
-                    .replace(/^version:.*$/m, "version: '2020-01-01'")
-                    .replace(/^effectiveDate:.*$/m, "effectiveDate: '2020-01-01'"),
-            )
-        }
+        await Promise.all([
+            writeFile(
+                join(root, 'application.config.ts'),
+                await readFile(join(root, 'nuxt.config.ts'), 'utf8'),
+            ),
+            writeFile(
+                join(root, 'nuxt.config.ts'),
+                `import application from './application.config.ts'\nexport default defineNuxtConfig({ ...application, devtools: { enabled: false }, fonts: { providers: { google: false, googleicons: false, bunny: false, fontshare: false, fontsource: false, adobe: false } }, pwa: { ...application.pwa, disable: true } })\n`,
+            ),
+            writeFile(join(root, '.env'), ''),
+            writeFile(
+                join(root, 'server/middleware/00-test-fixture.ts'),
+                `import { defineEventHandler, getHeader, setResponseHeader } from 'nitro/h3'\nexport default defineEventHandler((event) => { setResponseHeader(event, 'x-avatio-test-fixture', ${JSON.stringify(marker)}); const flags = { async getBooleanValue(k: string, fb: boolean) { return k === 'item-points' ? getHeader(event, 'x-fixture-item-points') !== 'off' : fb } }; const baseEnv = getRuntimeEnv(event); const env = new Proxy(baseEnv, { get(t, p) { return p === 'FLAGS' ? flags : Reflect.get(t, p, t) } }); const ctx = event.context as { cloudflare?: Record<string, unknown> }; ctx.cloudflare = { ...ctx.cloudflare, env } })\n`,
+            ),
+            ...['terms', 'privacy-policy'].map(async (doc) => {
+                const p = join(root, `content/ja/${doc}.md`)
+                await writeFile(
+                    p,
+                    (await readFile(p, 'utf8'))
+                        .replace(/^version:.*$/m, "version: '2020-01-01'")
+                        .replace(/^effectiveDate:.*$/m, "effectiveDate: '2020-01-01'"),
+                )
+            }),
+        ])
         const log: string[] = []
         await promisify(execFile)(
             process.execPath,
             [
                 '--input-type=module',
                 '--eval',
-                `import { prepareLocalD1 } from './scripts/localDevelopment.ts'; prepareLocalD1()`,
+                "import { prepareLocalD1 } from './scripts/localDevelopment.ts'; prepareLocalD1()",
             ],
             { cwd: root, env: childEnvironment(), windowsHide: true },
         )
@@ -192,29 +164,28 @@ export default defineNuxtConfig({
                 stdio: ['ignore', 'pipe', 'pipe'],
             },
         )
-        child.stdout?.on('data', (chunk: Buffer) => log.push(chunk.toString()))
-        child.stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()))
+        for (const s of [child.stdout, child.stderr])
+            s?.on('data', (c: Buffer) => log.push(c.toString()))
         let ready = false
         while (Date.now() < deadline && child.exitCode === null) {
             try {
-                const response = await fetch(`${fixtureOrigin}/api/avatio/legal/status`, {
+                const res = await fetch(`${fixtureOrigin}/api/avatio/legal/status`, {
                     signal: AbortSignal.timeout(2_000),
                 })
                 if (
-                    response.headers.get('x-avatio-test-fixture') === marker &&
-                    [200, 401].includes(response.status)
+                    res.headers.get('x-avatio-test-fixture') === marker &&
+                    [200, 401].includes(res.status)
                 ) {
                     ready = true
                     break
                 }
             } catch {
-                /* The listener is not ready yet. */
+                /* Listener not ready yet. */
             }
             await delay(250)
         }
         if (!ready)
             throw new Error(`Isolated Nuxt did not become ready:\n${log.join('').slice(-12_000)}`)
-        // Nitro can report ready even after Vite's initial dependency scan has failed.
         if (
             /vite:dep-scan:resolve|Failed to scan for dependencies|Missing "#components" specifier/.test(
                 log.join(''),
@@ -270,7 +241,6 @@ export default defineNuxtConfig({
                 session: login.session,
             }
         }
-        // The first-user trigger is exercised in this private fixture, never a deployed database.
         const admin = await createUser({ role: 'admin' })
         if ((await db.query.users.findFirst({ where: { id: admin.id } }))?.role !== 'admin')
             throw new Error('Fixture admin was not created')

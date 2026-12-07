@@ -139,4 +139,5 @@ export interface CatalogSyncMessage {
 
 export interface CatalogSyncQueue {
     enqueue(message: CatalogSyncMessage): Promise<void>
+    enqueueBatch?(messages: readonly CatalogSyncMessage[]): Promise<void>
 }

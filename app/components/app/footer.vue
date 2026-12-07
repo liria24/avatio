@@ -7,11 +7,9 @@ const { dismissed, dismissBanner } = useOwnerWarningBanner()
 <template>
     <footer class="flex flex-col self-stretch pb-6">
         <USeparator icon="avatio:avatio" />
-
         <ClientOnly>
             <LazyBannerOwnerWarning v-if="!dismissed" class="mt-4" @close="dismissBanner" />
         </ClientOnly>
-
         <div
             class="mt-4 flex w-full flex-col items-center justify-between gap-x-4 gap-y-2 pb-0 sm:flex-row"
         >
@@ -25,7 +23,6 @@ const { dismissed, dismissBanner } = useOwnerWarningBanner()
                         :aria-label="$t('footer.social.x')"
                         variant="ghost"
                     />
-
                     <UButton
                         :to="app.repo"
                         target="_blank"
@@ -35,7 +32,6 @@ const { dismissed, dismissBanner } = useOwnerWarningBanner()
                         variant="ghost"
                     />
                 </div>
-
                 <div class="flex items-center gap-0.5">
                     <UButton
                         :to="$localePath({ path: '/changelogs' })"
@@ -43,14 +39,12 @@ const { dismissed, dismissBanner } = useOwnerWarningBanner()
                         variant="link"
                         size="sm"
                     />
-
                     <UButton
                         :to="$localePath({ path: '/faq' })"
                         :label="$t('footer.links.faq')"
                         variant="link"
                         size="sm"
                     />
-
                     <UButton
                         :label="$t('footer.links.feedback')"
                         variant="link"
@@ -59,7 +53,6 @@ const { dismissed, dismissBanner } = useOwnerWarningBanner()
                     />
                 </div>
             </div>
-
             <div class="flex flex-col items-center justify-center gap-x-4 gap-y-2 sm:flex-row">
                 <div class="flex items-center gap-0.5">
                     <UButton
@@ -68,7 +61,6 @@ const { dismissed, dismissBanner } = useOwnerWarningBanner()
                         variant="link"
                         size="sm"
                     />
-
                     <UButton
                         :to="$localePath({ path: '/privacy-policy' })"
                         :label="$t('footer.legal.privacy')"
@@ -76,7 +68,6 @@ const { dismissed, dismissBanner } = useOwnerWarningBanner()
                         size="sm"
                     />
                 </div>
-
                 <div class="flex items-center gap-1.5">
                     <p class="text-muted text-sm leading-none text-nowrap">© 2025</p>
                     <UButton

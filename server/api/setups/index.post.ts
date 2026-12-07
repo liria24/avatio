@@ -1,9 +1,7 @@
-const bodySchema = setupsInsertSchema
-
 export default authedSessionEventHandler(
-    async ({ event, session, db, services }) => {
-        const input = await validateBody(bodySchema)
-        const includeItemPoints = await canUseSetupItemPoints(services)
+    async ({ event, session, db }) => {
+        const input = await validateBody(setupsInsertSchema)
+        const includeItemPoints = await canUseSetupItemPoints(event, session.user)
         if (!includeItemPoints && input.points.length) throw serverError.forbidden()
         await enforceRateLimit({
             binding: 'RATE_LIMIT_USER_ACTION',
@@ -30,7 +28,6 @@ export default authedSessionEventHandler(
             if (!projection) throw serverError.internalServerError()
             return projection.setup
         }
-
         return createSetup(
             { event, db, user: session.user, includeItemPoints },
             input,

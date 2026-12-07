@@ -31,9 +31,7 @@ export const sanitizeEmailHtml = (html: string) =>
             'th',
             'td',
         ],
-        allowedAttributes: {
-            a: ['href', 'target'],
-        },
+        allowedAttributes: { a: ['href', 'target'] },
         allowedSchemes: ['http', 'https', 'mailto'],
         disallowedTagsMode: 'discard',
     })

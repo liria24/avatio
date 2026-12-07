@@ -8,6 +8,8 @@ export type SetupComposeEntry = SetupComposeForm['items'][number] & {
     image: string | null
 }
 
+const entryKey = (item: SetupComposeForm['items'][number]) => item.id ?? item.itemId
+
 export const useSetupComposeEntries = (
     items: Readonly<Ref<SetupComposeForm['items']>>,
     setItems: (items: SetupComposeForm['items']) => void,
@@ -16,19 +18,16 @@ export const useSetupComposeEntries = (
     const toast = useToast()
     const { t } = useI18n()
     const entries = computed<SetupComposeEntry[]>(() =>
-        items.value.map((item) => {
-            const id = item.id ?? item.itemId
-            return {
-                ...(entities.value[item.itemId] ?? {
-                    id: item.itemId,
-                    primarySource: null,
-                    name: item.itemId,
-                    image: null,
-                }),
-                ...item,
-                id,
-            }
-        }),
+        items.value.map((item) => ({
+            ...(entities.value[item.itemId] ?? {
+                id: item.itemId,
+                primarySource: null,
+                name: item.itemId,
+                image: null,
+            }),
+            ...item,
+            id: entryKey(item),
+        })),
     )
     const totalItemsCount = computed(() => items.value.length)
 
@@ -46,7 +45,6 @@ export const useSetupComposeEntries = (
             })
             return false
         }
-
         if (items.value.length >= MAX_ITEMS_PER_SETUP) {
             toast.add({
                 id: 'item-limit',
@@ -55,15 +53,14 @@ export const useSetupComposeEntries = (
             })
             return false
         }
-
-        const parsedCategory = itemCategorySchema.safeParse(item.category)
+        const parsed = itemCategorySchema.safeParse(item.category)
         entities.value = { ...entities.value, [item.id]: item }
         setItems([
             ...items.value,
             {
                 id: crypto.randomUUID(),
                 itemId: item.id,
-                category: parsedCategory.success ? parsedCategory.data : 'other',
+                category: parsed.success ? parsed.data : 'other',
                 note: '',
                 unsupported: false,
                 shapekeys: [],
@@ -74,62 +71,46 @@ export const useSetupComposeEntries = (
 
     const updateItem = (entryId: string, update: Partial<SetupComposeForm['items'][number]>) =>
         setItems(
-            items.value.map((item) =>
-                (item.id ?? item.itemId) === entryId ? { ...item, ...update } : item,
-            ),
+            items.value.map((item) => (entryKey(item) === entryId ? { ...item, ...update } : item)),
         )
-
     const removeItem = (category: ItemCategory, entryId: string) =>
         setItems(
-            items.value.filter(
-                (item) => (item.id ?? item.itemId) !== entryId || item.category !== category,
-            ),
+            items.value.filter((item) => entryKey(item) !== entryId || item.category !== category),
         )
-
     const changeItemCategory = (entryId: string, category: ItemCategory) => {
         if (itemCategorySchema.safeParse(category).success) updateItem(entryId, { category })
     }
-
+    const findEntry = (category: ItemCategory, id: string) =>
+        items.value.find((item) => entryKey(item) === id && item.category === category)
     const addShapekey = (input: {
         category: ItemCategory
         id: string
         name: string
         value: number
     }) => {
-        const item = items.value.find(
-            (item) => (item.id ?? item.itemId) === input.id && item.category === input.category,
-        )
+        const item = findEntry(input.category, input.id)
         if (item)
             updateItem(input.id, {
                 shapekeys: [...item.shapekeys, { name: input.name, value: input.value }],
             })
     }
-
     const removeShapekey = (input: { category: ItemCategory; id: string; index: number }) => {
-        const item = items.value.find(
-            (item) => (item.id ?? item.itemId) === input.id && item.category === input.category,
-        )
+        const item = findEntry(input.category, input.id)
         if (item)
-            updateItem(input.id, {
-                shapekeys: item.shapekeys.filter((_, index) => index !== input.index),
-            })
+            updateItem(input.id, { shapekeys: item.shapekeys.filter((_, i) => i !== input.index) })
     }
-
     const reorderCategory = (category: ItemCategory, reordered: SetupComposeEntry[]) => {
-        const byCategory = Object.fromEntries(
-            itemCategorySchema.options.map((key) => [
-                key,
+        const byId = new Map(items.value.map((item) => [entryKey(item), item]))
+        setItems(
+            itemCategorySchema.options.flatMap((key) =>
                 key === category
                     ? reordered.flatMap(({ id }) => {
-                          const item = items.value.find(
-                              (candidate) => (candidate.id ?? candidate.itemId) === id,
-                          )
+                          const item = byId.get(id)
                           return item ? [item] : []
                       })
                     : items.value.filter((item) => item.category === key),
-            ]),
-        ) as Record<ItemCategory, SetupComposeForm['items']>
-        setItems(itemCategorySchema.options.flatMap((key) => byCategory[key]))
+            ),
+        )
     }
 
     return {

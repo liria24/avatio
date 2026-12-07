@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { createDefaultSetupComposeForm } from '@avatio/core/setups'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import {
     acknowledgeSetupDraftRecovery,
@@ -9,64 +9,47 @@ import {
     saveSetupDraftRecovery,
 } from '../../../app/utils/setupDraftRecovery'
 
-const id = '00000000-0000-4000-8000-000000000001'
-const ownerId = 'user-a'
+const [id, ownerId] = ['00000000-0000-4000-8000-000000000001', 'user-a']
+const form = (name?: string) =>
+    name ? { ...createDefaultSetupComposeForm(), name } : createDefaultSetupComposeForm()
+const rec = (name: string, revision = 3, owner = ownerId, updatedAt = 2) => ({
+    ownerId: owner,
+    id,
+    revision,
+    setupId: null,
+    content: form(name),
+    updatedAt,
+})
 
 describe('setup draft local recovery', () => {
     afterEach(async () => {
-        await deleteSetupDraftRecovery(ownerId, id)
-        await deleteSetupDraftRecovery('user-b', id)
+        await Promise.all([
+            deleteSetupDraftRecovery(ownerId, id),
+            deleteSetupDraftRecovery('user-b', id),
+        ])
     })
 
-    it('round-trips the latest editable snapshot without image binaries', async () => {
-        const record = {
-            ownerId,
-            id,
-            revision: 3,
-            setupId: null,
-            content: { ...createDefaultSetupComposeForm(), name: 'offline' },
-            updatedAt: 1,
-        }
+    it('round-trips the latest editable snapshot and isolates owners for the same draft ID', async () => {
+        const record = rec('offline', 3, ownerId, 1)
         await saveSetupDraftRecovery(record)
         await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toEqual(record)
-    })
 
-    it('isolates reads and deletes between owners, even for the same draft ID', async () => {
-        const record = {
-            ownerId,
-            id,
-            revision: 0,
-            setupId: null,
-            content: { ...createDefaultSetupComposeForm(), name: 'private to A' },
-            updatedAt: 1,
-        }
-        await saveSetupDraftRecovery(record)
+        const privateRec = rec('private to A', 0, ownerId, 1)
+        await saveSetupDraftRecovery(privateRec)
         await expect(loadSetupDraftRecovery('user-b', id)).resolves.toBeNull()
         await deleteSetupDraftRecovery('user-b', id)
-        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toEqual(record)
-        await saveSetupDraftRecovery({
-            ...record,
-            ownerId: 'user-b',
-            content: { ...record.content, name: 'B' },
-        })
-        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toEqual(record)
+        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toEqual(privateRec)
+        await saveSetupDraftRecovery({ ...privateRec, ownerId: 'user-b', content: form('B') })
+        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toEqual(privateRec)
         await expect(loadSetupDraftRecovery('user-b', id)).resolves.toMatchObject({
             ownerId: 'user-b',
             content: { name: 'B' },
         })
     })
 
-    it('retains newer edits when an older snapshot is acknowledged', async () => {
-        const first = { ...createDefaultSetupComposeForm(), name: 'first' }
-        const latest = { ...first, name: 'newer offline edit' }
-        await saveSetupDraftRecovery({
-            ownerId,
-            id,
-            revision: 3,
-            setupId: null,
-            content: latest,
-            updatedAt: 2,
-        })
+    it('retains newer edits on ack, deletes on exact ack, rebases on empty delete, and skips later revisions', async () => {
+        const [first, latest] = [form('first'), form('newer offline edit')]
+        await saveSetupDraftRecovery({ ...rec('', 3), content: latest })
         await acknowledgeSetupDraftRecovery(ownerId, id, 4, {
             content: first,
             setupId: null,
@@ -82,72 +65,43 @@ describe('setup draft local recovery', () => {
             expectedRevision: 4,
         })
         await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toBeNull()
-    })
 
-    it('rebases newer local edits to a new draft after an empty snapshot deleted the server draft', async () => {
-        const latest = { ...createDefaultSetupComposeForm(), name: 'new edit after clearing' }
-        await saveSetupDraftRecovery({
-            ownerId,
-            id,
-            revision: 3,
-            setupId: null,
-            content: latest,
-            updatedAt: 2,
-        })
-        await acknowledgeSetupDraftRecovery(ownerId, id, 0, {
-            content: createDefaultSetupComposeForm(),
-            setupId: null,
-            expectedRevision: 3,
-        })
-        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toMatchObject({
-            revision: 0,
-            content: latest,
-        })
-    })
-
-    it('does not rebase recovery written against a later server revision', async () => {
-        const latest = { ...createDefaultSetupComposeForm(), name: 'another tab' }
-        await saveSetupDraftRecovery({
-            ownerId,
-            id,
-            revision: 5,
-            setupId: null,
-            content: latest,
-            updatedAt: 2,
-        })
-        await acknowledgeSetupDraftRecovery(ownerId, id, 4, {
-            content: createDefaultSetupComposeForm(),
-            setupId: null,
-            expectedRevision: 3,
-        })
-        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toMatchObject({
-            revision: 5,
-            content: latest,
-        })
+        for (const [savedRev, ackRev, expectedRev, label] of [
+            [3, 0, 0, 'new edit after clearing'],
+            [5, 4, 5, 'another tab'],
+        ] as const) {
+            const c = form(label)
+            await saveSetupDraftRecovery({ ...rec('', savedRev), content: c })
+            await acknowledgeSetupDraftRecovery(ownerId, id, ackRev, {
+                content: form(),
+                setupId: null,
+                expectedRevision: 3,
+            })
+            await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toMatchObject({
+                revision: expectedRev,
+                content: c,
+            })
+        }
     })
 
     it('does not restore an older row with no owner or a mismatched owner field', async () => {
-        const database = await new Promise<IDBDatabase>((resolve, reject) => {
-            const request = indexedDB.open('avatio-setup-draft-recovery', 1)
-            request.onsuccess = () => resolve(request.result)
-            request.onerror = () => reject(request.error)
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            const req = indexedDB.open('avatio-setup-draft-recovery', 1)
+            req.onsuccess = () => resolve(req.result)
+            req.onerror = () => reject(req.error)
         })
         await new Promise<void>((resolve, reject) => {
-            const transaction = database.transaction('setup-draft-recovery', 'readwrite')
-            const store = transaction.objectStore('setup-draft-recovery')
-            const record = {
+            const tx = db.transaction('setup-draft-recovery', 'readwrite')
+            const base = { id, revision: 1, setupId: null, content: form(), updatedAt: 1 }
+            tx.objectStore('setup-draft-recovery').put(base, id)
+            tx.objectStore('setup-draft-recovery').put({ ...base, ownerId: 'user-b' }, [
+                ownerId,
                 id,
-                revision: 1,
-                setupId: null,
-                content: createDefaultSetupComposeForm(),
-                updatedAt: 1,
-            }
-            store.put(record, id)
-            store.put({ ...record, ownerId: 'user-b' }, [ownerId, id])
-            transaction.oncomplete = () => resolve()
-            transaction.onabort = () => reject(transaction.error)
+            ])
+            tx.oncomplete = () => resolve()
+            tx.onabort = () => reject(tx.error)
         })
-        database.close()
+        db.close()
         await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toBeNull()
         await expect(loadSetupDraftRecovery('user-b', id)).resolves.toBeNull()
     })

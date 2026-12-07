@@ -1,7 +1,7 @@
-import { foreignKey, index, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 import { idempotencyRequests, users } from './auth'
-import { boolean, identity, now, timestamp, uuid } from './columns'
+import { boolean, fk, identity, timestamps, uuid } from './columns'
 
 export const locales = ['en', 'ja'] as const
 
@@ -9,11 +9,7 @@ export const changelogs = snakeCase.table(
     'changelogs',
     {
         slug: text().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         title: text().notNull(),
         markdown: text().notNull(),
         html: text(),
@@ -21,7 +17,7 @@ export const changelogs = snakeCase.table(
             .unique()
             .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
     },
-    (table) => [index('changelogs_slug_index').on(table.slug)],
+    (table) => [index('changelogs_created_at_idx').on(table.createdAt)],
 )
 
 export const changelogI18ns = snakeCase.table(
@@ -36,16 +32,9 @@ export const changelogI18ns = snakeCase.table(
         aiGenerated: boolean().default(false).notNull(),
     },
     (table) => [
-        index('changelog_i18ns_changelog_slug_index').on(table.changelogSlug),
         index('changelog_i18ns_locale_index').on(table.locale),
         uniqueIndex('changelog_i18ns_slug_locale_uidx').on(table.changelogSlug, table.locale),
-        foreignKey({
-            name: 'changelog_i18ns_changelog_slug_fkey',
-            columns: [table.changelogSlug],
-            foreignColumns: [changelogs.slug],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('changelog_i18ns_changelog_slug_fkey', table.changelogSlug, changelogs.slug),
     ],
 )
 
@@ -57,22 +46,9 @@ export const changelogAuthors = snakeCase.table(
         userId: text().notNull(),
     },
     (table) => [
-        index('changelog_authors_changelog_slug_index').on(table.changelogSlug),
         index('changelog_authors_user_id_index').on(table.userId),
         uniqueIndex('changelog_authors_slug_user_uidx').on(table.changelogSlug, table.userId),
-        foreignKey({
-            name: 'changelog_authors_changelog_slug_fkey',
-            columns: [table.changelogSlug],
-            foreignColumns: [changelogs.slug],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'changelog_authors_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('changelog_authors_changelog_slug_fkey', table.changelogSlug, changelogs.slug),
+        fk('changelog_authors_user_id_fkey', table.userId, users.id),
     ],
 )

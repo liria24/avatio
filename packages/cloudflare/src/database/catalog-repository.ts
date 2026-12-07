@@ -4,13 +4,12 @@ import type {
     CatalogClassificationLease,
     CatalogItem,
     CatalogItemId,
-    ExternalReference,
     CatalogRepository,
+    ExternalReference,
     ItemSource,
-    ItemSourceSnapshot,
-    ProviderSnapshot,
     ProviderAdmissionRule,
     ProviderAdmissionSignal,
+    ProviderSnapshot,
     SourceLease,
 } from '@avatio/core/catalog'
 import { and, eq, exists, isNull, lte, or, sql } from 'drizzle-orm'
@@ -28,22 +27,6 @@ import {
 type Database = SQLiteAsyncDatabase<'sync' | 'async', unknown>
 type ExecuteBatch = (queries: BatchItem<'sqlite'>[]) => Promise<unknown[]>
 
-const mapSnapshot = (row: typeof itemSources.$inferSelect): ItemSourceSnapshot => ({
-    name: row.displayName,
-    image: row.image,
-    price: row.price,
-    popularityCount: row.popularityCount,
-    nsfw: row.nsfw,
-    category: row.providerCategoryKey
-        ? {
-              rawKey: row.providerCategoryKey,
-              rawLabel: row.providerCategoryLabel ?? undefined,
-              mappedCategory: row.mappedCategory,
-          }
-        : null,
-    metadata: row.metadata ?? {},
-})
-
 const mapSource = (row: typeof itemSources.$inferSelect): ItemSource => ({
     id: row.id,
     itemId: row.itemId,
@@ -54,7 +37,21 @@ const mapSource = (row: typeof itemSources.$inferSelect): ItemSource => ({
     primary: row.primary,
     availability: row.availability,
     syncState: row.syncState,
-    snapshot: mapSnapshot(row),
+    snapshot: {
+        name: row.displayName,
+        image: row.image,
+        price: row.price,
+        popularityCount: row.popularityCount,
+        nsfw: row.nsfw,
+        category: row.providerCategoryKey
+            ? {
+                  rawKey: row.providerCategoryKey,
+                  rawLabel: row.providerCategoryLabel ?? undefined,
+                  mappedCategory: row.mappedCategory,
+              }
+            : null,
+        metadata: row.metadata ?? {},
+    },
     lastCheckedAt: row.lastCheckedAt,
     lastSuccessfulSyncAt: row.lastSuccessfulSyncAt,
     nextCheckAt: row.nextCheckAt,
@@ -63,13 +60,6 @@ const mapSource = (row: typeof itemSources.$inferSelect): ItemSource => ({
     lastErrorKind: row.lastErrorKind,
     lastErrorAt: row.lastErrorAt,
     updatedAt: row.updatedAt,
-})
-
-const mapClassification = (
-    row: typeof catalogItemClassifications.$inferSelect,
-): CatalogClassification => ({
-    ...row,
-    probabilities: row.probabilities ?? null,
 })
 
 export class SQLiteCatalogRepository implements CatalogRepository {
@@ -81,7 +71,7 @@ export class SQLiteCatalogRepository implements CatalogRepository {
         this.#executeBatch = executeBatch
     }
 
-    async findProviderAdmissionRules(providerKey: string): Promise<ProviderAdmissionRule[]> {
+    findProviderAdmissionRules(providerKey: string): Promise<ProviderAdmissionRule[]> {
         return this.#db
             .select({
                 facetKey: providerAdmissionRules.facetKey,
@@ -101,11 +91,9 @@ export class SQLiteCatalogRepository implements CatalogRepository {
         await this.#db
             .insert(providerAdmissionOptions)
             .values(
-                signals.map(({ facetKey, valueKey, label }) => ({
+                signals.map((signal) => ({
                     providerKey,
-                    facetKey,
-                    valueKey,
-                    label,
+                    ...signal,
                     firstSeenAt: observedAt,
                     lastSeenAt: observedAt,
                 })),
@@ -121,27 +109,16 @@ export class SQLiteCatalogRepository implements CatalogRepository {
     }
 
     async findItem(id: string): Promise<CatalogItem | null> {
-        const [item] = await this.#db
-            .select()
+        const [row] = await this.#db
+            .select({ item: catalogItems, primarySourceId: itemSources.id })
             .from(catalogItems)
+            .leftJoin(
+                itemSources,
+                and(eq(itemSources.itemId, catalogItems.id), eq(itemSources.primary, true)),
+            )
             .where(eq(catalogItems.id, id))
             .limit(1)
-        if (!item) return null
-
-        const [primarySource] = await this.#db
-            .select({ id: itemSources.id })
-            .from(itemSources)
-            .where(and(eq(itemSources.itemId, id), eq(itemSources.primary, true)))
-            .limit(1)
-        return {
-            id: item.id,
-            primarySourceId: primarySource?.id ?? null,
-            displayNameOverride: item.displayNameOverride,
-            categoryOverride: item.categoryOverride,
-            categoryOverrideOrigin: item.categoryOverrideOrigin,
-            createdAt: item.createdAt,
-            updatedAt: item.updatedAt,
-        }
+        return row ? { ...row.item, primarySourceId: row.primarySourceId ?? null } : null
     }
 
     async findSource(id: string): Promise<ItemSource | null> {
@@ -171,12 +148,12 @@ export class SQLiteCatalogRepository implements CatalogRepository {
     }
 
     async findClassification(itemId: string): Promise<CatalogClassification | null> {
-        const [classification] = await this.#db
+        const [row] = await this.#db
             .select()
             .from(catalogItemClassifications)
             .where(eq(catalogItemClassifications.itemId, itemId))
             .limit(1)
-        return classification ? mapClassification(classification) : null
+        return row ? { ...row, probabilities: row.probabilities ?? null } : null
     }
 
     async claimClassification(input: {
@@ -190,36 +167,29 @@ export class SQLiteCatalogRepository implements CatalogRepository {
         leaseUntil: Date
     }): Promise<CatalogClassificationLease | null> {
         const token = crypto.randomUUID()
+        const base = {
+            sourceId: input.sourceId,
+            sourceUpdatedAt: input.sourceUpdatedAt,
+            inputHash: input.inputHash,
+            classifierVersion: input.classifierVersion,
+            requestedModel: input.requestedModel,
+            status: 'processing' as const,
+            leaseToken: token,
+            leaseUntil: input.leaseUntil,
+        }
         const [claimed] = await this.#db
             .insert(catalogItemClassifications)
-            .values({
-                itemId: input.itemId,
-                sourceId: input.sourceId,
-                sourceUpdatedAt: input.sourceUpdatedAt,
-                inputHash: input.inputHash,
-                classifierVersion: input.classifierVersion,
-                requestedModel: input.requestedModel,
-                status: 'processing',
-                leaseToken: token,
-                leaseUntil: input.leaseUntil,
-            })
+            .values({ itemId: input.itemId, ...base })
             .onConflictDoUpdate({
                 target: catalogItemClassifications.itemId,
                 set: {
-                    sourceId: input.sourceId,
-                    sourceUpdatedAt: input.sourceUpdatedAt,
-                    inputHash: input.inputHash,
-                    classifierVersion: input.classifierVersion,
-                    requestedModel: input.requestedModel,
+                    ...base,
                     responseModel: null,
-                    status: 'processing',
                     category: null,
                     confidence: null,
                     probabilities: null,
                     errorKind: null,
                     retryAt: null,
-                    leaseToken: token,
-                    leaseUntil: input.leaseUntil,
                 },
                 setWhere: sql`
                     ${catalogItemClassifications.sourceId} <> excluded.source_id
@@ -227,20 +197,8 @@ export class SQLiteCatalogRepository implements CatalogRepository {
                     OR ${catalogItemClassifications.inputHash} <> excluded.input_hash
                     OR ${catalogItemClassifications.classifierVersion} <> excluded.classifier_version
                     OR ${catalogItemClassifications.requestedModel} <> excluded.requested_model
-                    OR (
-                        ${catalogItemClassifications.status} = 'processing'
-                        AND (
-                            ${catalogItemClassifications.leaseUntil} IS NULL
-                            OR ${catalogItemClassifications.leaseUntil} <= ${input.now.getTime()}
-                        )
-                    )
-                    OR (
-                        ${catalogItemClassifications.status} = 'error'
-                        AND (
-                            ${catalogItemClassifications.retryAt} IS NULL
-                            OR ${catalogItemClassifications.retryAt} <= ${input.now.getTime()}
-                        )
-                    )
+                    OR (${catalogItemClassifications.status} = 'processing' AND (${catalogItemClassifications.leaseUntil} IS NULL OR ${catalogItemClassifications.leaseUntil} <= ${input.now.getTime()}))
+                    OR (${catalogItemClassifications.status} = 'error' AND (${catalogItemClassifications.retryAt} IS NULL OR ${catalogItemClassifications.retryAt} <= ${input.now.getTime()}))
                 `,
             })
             .returning({ itemId: catalogItemClassifications.itemId })
@@ -270,7 +228,11 @@ export class SQLiteCatalogRepository implements CatalogRepository {
         const queries: BatchItem<'sqlite'>[] = []
         const category = input.category === 'unknown' ? null : input.category
         const accepted = input.accepted && category !== null
-        if (input.accepted && category) {
+        const matchesLease = and(
+            eq(catalogItemClassifications.itemId, input.lease.itemId),
+            eq(catalogItemClassifications.leaseToken, input.lease.token),
+        )
+        if (accepted) {
             queries.push(
                 this.#db
                     .update(catalogItems)
@@ -298,18 +260,7 @@ export class SQLiteCatalogRepository implements CatalogRepository {
                                 this.#db
                                     .select({ itemId: catalogItemClassifications.itemId })
                                     .from(catalogItemClassifications)
-                                    .where(
-                                        and(
-                                            eq(
-                                                catalogItemClassifications.itemId,
-                                                input.lease.itemId,
-                                            ),
-                                            eq(
-                                                catalogItemClassifications.leaseToken,
-                                                input.lease.token,
-                                            ),
-                                        ),
-                                    ),
+                                    .where(matchesLease),
                             ),
                         ),
                     ),
@@ -330,12 +281,7 @@ export class SQLiteCatalogRepository implements CatalogRepository {
                     leaseUntil: null,
                     updatedAt: input.completedAt,
                 })
-                .where(
-                    and(
-                        eq(catalogItemClassifications.itemId, input.lease.itemId),
-                        eq(catalogItemClassifications.leaseToken, input.lease.token),
-                    ),
-                ),
+                .where(matchesLease),
         )
         await this.#executeBatch(queries)
     }
@@ -382,11 +328,7 @@ export class SQLiteCatalogRepository implements CatalogRepository {
         const token = crypto.randomUUID()
         const [claimed] = await this.#db
             .update(itemSources)
-            .set({
-                syncState: 'syncing',
-                syncLeaseUntil: leaseUntil,
-                syncLeaseToken: token,
-            })
+            .set({ syncState: 'syncing', syncLeaseUntil: leaseUntil, syncLeaseToken: token })
             .where(
                 and(
                     eq(itemSources.id, id),
@@ -440,7 +382,6 @@ export class SQLiteCatalogRepository implements CatalogRepository {
                 }),
             ])
         } catch (error) {
-            // The unique source identity rolls the losing creation back with its CatalogItem.
             const concurrent = await this.findSourceByExternalId(
                 reference.providerKey,
                 reference.externalId,
@@ -471,7 +412,6 @@ export class SQLiteCatalogRepository implements CatalogRepository {
                 syncState: input.successful ? 'fresh' : 'error',
                 ...(snapshot
                     ? {
-                          // Preserve existing aliases when another source owns the canonical key.
                           externalId: sql`CASE WHEN NOT EXISTS (
                               SELECT 1 FROM item_sources AS canonical
                               WHERE canonical.provider_key = ${itemSources.providerKey}

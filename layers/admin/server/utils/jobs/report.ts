@@ -1,91 +1,83 @@
-export const runReportJob = async (
-    scope: ServerBackgroundScope = createBackgroundScope('task'),
-) => {
-    const stage = scope.stage
-
+export const runReportJob = async () => {
+    const db = useDB()
+    const stage = getRuntimeStageConfig().production ? 'production' : 'development'
+    const reportLog = logger('/api/admin/job/report')
     const now = new Date()
-    const yesterday = new Date()
-    yesterday.setDate(yesterday.getDate() - 1)
-
-    const digest = await scope.moderationReports.readPendingDigest({ from: yesterday, to: now })
-
-    const response = {
-        feedback: digest.feedbacks,
-        report: {
-            setup: digest.setupReports,
-            user: digest.userReports,
-        },
-    }
-
-    const contents: { name: string; value: string }[] = []
-    const embedsFeedback = []
-
-    if (response.feedback.error)
-        contents.push({
-            name: 'Feedback',
-            value: 'Failed to fetch feedback data',
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+    const range = { gte: yesterday, lt: now }
+    const safeFetch = <T>(label: string, run: Promise<T>) =>
+        run.catch((error) => {
+            reportLog.error(`Failed to fetch ${label} data:`, error)
+            return null
         })
-    else if (response.feedback.data?.length) {
-        contents.push({
-            name: 'Feedback',
-            value: `Submitted feedback: **${response.feedback.data.length}**`,
-        })
-        for (const feedback of response.feedback.data) {
-            embedsFeedback.push({
-                description: feedback.comment,
-                timestamp: feedback.createdAt.toISOString(),
-                color: 0xeeeeee,
-                author: {
-                    name: feedback.fingerprint,
+
+    const [feedbacksData, setupReportsData, userReportsData] = await Promise.all([
+        safeFetch(
+            'feedback',
+            db.query.feedbacks.findMany({
+                where: { isClosed: { eq: false }, createdAt: range },
+                orderBy: { createdAt: 'desc' },
+                columns: {
+                    id: true,
+                    createdAt: true,
+                    fingerprint: true,
+                    contextPath: true,
+                    comment: true,
                 },
-            })
-        }
+            }),
+        ),
+        safeFetch(
+            'setup report',
+            db.query.setupReports.findMany({
+                where: { isResolved: { eq: false }, createdAt: range },
+                orderBy: { createdAt: 'desc' },
+            }),
+        ),
+        safeFetch(
+            'user report',
+            db.query.userReports.findMany({
+                where: { isResolved: { eq: false }, createdAt: range },
+                orderBy: { createdAt: 'desc' },
+            }),
+        ),
+    ])
+
+    const fields: { name: string; value: string; inline: false }[] = []
+    const addSummary = (name: string, label: string, plural: string, data: unknown[] | null) => {
+        if (data === null)
+            fields.push({ name, value: `Failed to fetch ${label} data`, inline: false })
+        else if (data.length)
+            fields.push({ name, value: `Submitted ${plural}: **${data.length}**`, inline: false })
     }
+    addSummary('Feedback', 'feedback', 'feedback', feedbacksData)
+    addSummary('Setup Reports', 'setup report', 'setup reports', setupReportsData)
+    addSummary('User Reports', 'user report', 'user reports', userReportsData)
 
-    if (response.report.setup.error)
-        contents.push({
-            name: 'Setup Reports',
-            value: 'Failed to fetch setup report data',
-        })
-    else if (response.report.setup.data?.length)
-        contents.push({
-            name: 'Setup Reports',
-            value: `Submitted setup reports: **${response.report.setup.data.length}**`,
-        })
-
-    if (response.report.user.error)
-        contents.push({
-            name: 'User Reports',
-            value: 'Failed to fetch user report data',
-        })
-    else if (response.report.user.data?.length)
-        contents.push({
-            name: 'User Reports',
-            value: `Submitted user reports: **${response.report.user.data.length}**`,
-        })
-
-    if (contents.length > 0) {
-        const embed = {
-            title: `Avatio Report [${stage}]`,
-            color: 0xeeeeee,
-            timestamp: now.toISOString(),
-            fields: contents.map((content) => ({
-                name: content.name,
-                value: content.value,
-                inline: false,
-            })),
-            author: {
-                name: 'Avatio',
-                url: 'https://avatio.me',
-                icon_url: 'https://avatio.me/icon_outlined.png',
-            },
-            footer: {
-                text: `Period: ${yesterday.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} -> ${now.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}`,
-            },
-        }
-
+    if (fields.length > 0) {
+        const fmt = (d: Date) => d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })
         try {
-            await scope.discordNotifier.send({ embeds: [embed, ...embedsFeedback] })
+            await sendAdminDiscordMessage({
+                embeds: [
+                    {
+                        title: `Avatio Report [${stage}]`,
+                        color: 0xeeeeee,
+                        timestamp: now.toISOString(),
+                        fields,
+                        author: {
+                            name: 'Avatio',
+                            url: 'https://avatio.me',
+                            icon_url: 'https://avatio.me/icon_outlined.png',
+                        },
+                        footer: { text: `Period: ${fmt(yesterday)} -> ${fmt(now)}` },
+                    },
+                    ...(feedbacksData ?? []).map((f) => ({
+                        description: f.comment,
+                        timestamp: f.createdAt.toISOString(),
+                        color: 0xeeeeee,
+                        author: { name: f.fingerprint },
+                    })),
+                ],
+            })
         } catch (error) {
             throw serverError.internalServerError({
                 log: {
@@ -98,7 +90,13 @@ export const runReportJob = async (
 
     return {
         success: true,
-        data: response,
-        messagesSent: contents.length > 0,
+        data: {
+            feedback: { data: feedbacksData, error: feedbacksData === null },
+            report: {
+                setup: { data: setupReportsData, error: setupReportsData === null },
+                user: { data: userReportsData, error: userReportsData === null },
+            },
+        },
+        messagesSent: fields.length > 0,
     }
 }

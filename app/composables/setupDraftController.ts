@@ -1,7 +1,9 @@
 import { setupDraftContentSchema, type SetupDraftContent } from '@avatio/core/setups'
-import { getCurrentScope, onScopeDispose, type Ref } from 'vue'
+import type { Ref } from 'vue'
 
-const debounceMs = 2000
+const DEBOUNCE_MS = 2000
+const RECOVERY_DEBOUNCE_MS = 400
+const getStatus = (error: unknown) => (error as { statusCode?: number } | undefined)?.statusCode
 
 export const useSetupDraftController = (
     onDraftId: (id: string | null) => void,
@@ -21,23 +23,39 @@ export const useSetupDraftController = (
         status: 'new',
     })
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
+    let recoveryTimer: ReturnType<typeof setTimeout> | null = null
+    let pendingRecovery: SetupDraftRecoveryRecord | null = null
     let latest: { content: SetupDraftContent; setupId: string | null } | null = null
+
+    const clearPending = () => {
+        if (debounceTimer) clearTimeout(debounceTimer)
+        if (recoveryTimer) clearTimeout(recoveryTimer)
+        debounceTimer = recoveryTimer = pendingRecovery = latest = null
+    }
+    const flushRecovery = () => {
+        if (recoveryTimer) clearTimeout(recoveryTimer)
+        recoveryTimer = null
+        const record = pendingRecovery
+        pendingRecovery = null
+        return record ? saveSetupDraftRecovery(record).catch(() => null) : undefined
+    }
 
     const transport: SetupDraftTransport = {
         async put({ id, ...body }) {
             const owner = requireOwner()
-            const includeItemPoints = canUseItemPoints?.value ?? true
-            const { points: _points, ...content } = body.content
+            const includePoints = canUseItemPoints?.value ?? true
+            const { points: _points, ...withoutPoints } = body.content
             const result = await requestFetch<{ revision: number } | null>(
                 `/api/setup-drafts/${id}`,
                 {
                     method: 'PUT',
-                    body: { ...body, content: includeItemPoints ? body.content : content },
+                    body: { ...body, content: includePoints ? body.content : withoutPoints },
                 },
             )
+            await flushRecovery()
             await acknowledgeSetupDraftRecovery(owner, id, result?.revision ?? 0, {
                 ...body,
-                content: includeItemPoints ? body.content : { ...body.content, points: [] },
+                content: includePoints ? body.content : { ...body.content, points: [] },
             }).catch(() => null)
             return result
         },
@@ -46,11 +64,10 @@ export const useSetupDraftController = (
             try {
                 await requestFetch(`/api/setup-drafts/${id}`, { method: 'DELETE' })
             } catch (error) {
-                if ((error as { statusCode?: number }).statusCode !== 404) throw error
+                if (getStatus(error) !== 404) throw error
             }
         },
-        isConflict: (error) =>
-            user.value?.id !== ownerId || (error as { statusCode?: number }).statusCode === 409,
+        isConflict: (error) => user.value?.id !== ownerId || getStatus(error) === 409,
         isOffline: () => import.meta.client && !navigator.onLine,
     }
     const writer = new SetupDraftWriter(
@@ -74,50 +91,48 @@ export const useSetupDraftController = (
         const owner = requireOwner()
         latest = { content: structuredClone(content), setupId }
         onDraftId(state.id)
-        void saveSetupDraftRecovery({
+        pendingRecovery = {
             ownerId: owner,
             id: state.id,
             revision: state.revision,
             setupId,
             content: latest.content,
             updatedAt: Date.now(),
-        }).catch(() => null)
+        }
+        if (recoveryTimer) clearTimeout(recoveryTimer)
+        recoveryTimer = setTimeout(() => void flushRecovery(), RECOVERY_DEBOUNCE_MS)
         if (debounceTimer) clearTimeout(debounceTimer)
         debounceTimer = setTimeout(() => {
             debounceTimer = null
             flushLatest()
-        }, debounceMs)
+        }, DEBOUNCE_MS)
         state.status = 'unsaved'
     }
 
     const flush = async () => {
         if (debounceTimer) clearTimeout(debounceTimer)
         debounceTimer = null
+        const recoveryWrite = flushRecovery()
         flushLatest()
-        await writer.flush()
+        await Promise.all([recoveryWrite, writer.flush()])
     }
-
     const switchSession = async (id: string, revision: number) => {
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = null
-        latest = null
+        clearPending()
         await writer.switchSession(id, revision)
     }
-
     const discard = async () => {
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = null
-        latest = null
+        clearPending()
         const id = state.id
         await writer.discard()
         await deleteSetupDraftRecovery(requireOwner(), id).catch(() => null)
     }
 
+    const onPageHide = () => void flushRecovery()
+    if (import.meta.client) window.addEventListener('pagehide', onPageHide)
     if (getCurrentScope())
         onScopeDispose(() => {
-            if (debounceTimer) clearTimeout(debounceTimer)
-            debounceTimer = null
-            latest = null
+            if (import.meta.client) window.removeEventListener('pagehide', onPageHide)
+            clearPending()
             writer.cancel()
         })
 
@@ -134,14 +149,13 @@ export const useSetupDraftController = (
         try {
             remote = await requestFetch<SetupDraft>(`/api/setup-drafts/${id}`)
         } catch (error) {
-            const status = (error as { statusCode?: number }).statusCode
+            const status = getStatus(error)
             if (status && status < 500 && status !== 404) throw error
             failure = error
         }
         const local = await loadRecovery(id)
         if (remote && (!local || matchesSetupDraftRecovery(local, remote))) return remote
-        const missing = (failure as { statusCode?: number } | undefined)?.statusCode === 404
-        if (local && (!missing || local.revision === 0))
+        if (local && (getStatus(failure) !== 404 || local.revision === 0))
             return {
                 id: local.id,
                 revision: local.revision,

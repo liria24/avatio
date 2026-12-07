@@ -2,6 +2,7 @@ name: quality
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
   merge_group:
   workflow_dispatch:
@@ -18,6 +19,9 @@ concurrency:
 jobs:
   quality:
     name: ${{ matrix.check }}
+    if: >-
+      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
+        github.base_ref == 'main' && github.head_ref == 'development')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -40,9 +44,14 @@ jobs:
         env:
           NITRO_PRESET: ${{ matrix.check == 'build' && 'cloudflare_module' || '' }}
           NODE_OPTIONS: --max-old-space-size=4096
+      - if: matrix.check == 'lint'
+        run: vp run check:doctor
 
   test-suites:
     name: test (${{ matrix.suite }})
+    if: >-
+      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
+        github.base_ref == 'main' && github.head_ref == 'development')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -67,6 +76,9 @@ jobs:
 
   cloudflare-application:
     name: Cloudflare application (${{ matrix.target }})
+    if: >-
+      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
+        github.base_ref == 'main' && github.head_ref == 'development')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -95,6 +107,9 @@ jobs:
 
   browser-smoke:
     name: browser smoke
+    if: >-
+      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
+        github.base_ref == 'main' && github.head_ref == 'development')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -163,7 +178,9 @@ jobs:
 
   test:
     name: test
-    if: always()
+    if: >-
+      always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
+        github.base_ref == 'main' && github.head_ref == 'development')
     needs: [test-suites, cloudflare-application, browser-smoke, browser-extended]
     runs-on: ubuntu-latest
     steps:
@@ -186,7 +203,7 @@ jobs:
 
   mutation:
     name: mutation (diff)
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && !(github.event.pull_request.draft && github.base_ref == 'main' && github.head_ref == 'development')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

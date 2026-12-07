@@ -3,12 +3,10 @@ import type { MarkdownDocument } from 'comark'
 import type { FetchResult } from 'nuxt/app'
 
 const { t, locale, localeProperties } = useI18n()
-
 type ChangelogItem = NonNullable<FetchResult<'/api/changelogs', 'get'>>['data'][number]
 
 const page = ref(1)
-const changelogList = ref<ChangelogItem[]>([])
-
+const changelogList = shallowRef<ChangelogItem[]>([])
 const { data, status, refresh } = await useFetch('/api/changelogs', {
     key: computed(() => `changelogs-${locale.value}-${page.value}`),
     query: computed(() => ({ lang: locale.value, page: page.value })),
@@ -16,32 +14,25 @@ const { data, status, refresh } = await useFetch('/api/changelogs', {
 })
 
 watchImmediate(data, (newData) => {
-    if (newData?.data) {
-        if (page.value === 1) changelogList.value = newData.data
-        // @ts-expect-error - TypeScript cannot infer that `changelogList.value` is already an array of `ChangelogItem` at this point, but it should work as expected.
-        else changelogList.value = [...changelogList.value, ...newData.data]
-    }
+    if (newData?.data)
+        changelogList.value =
+            page.value === 1 ? newData.data : [...changelogList.value, ...newData.data]
 })
-
 const pagination = computed(() => data.value?.pagination)
-
 watch(locale, () => {
     page.value = 1
     refresh()
 })
-
 const loadMore = async () => {
-    if (pagination.value?.hasNext) {
-        page.value += 1
-        await refresh()
-    }
+    if (!pagination.value?.hasNext) return
+    page.value += 1
+    await refresh()
 }
 
 const ogImage = await useOgImage({
     title: t('changelogs.title'),
     description: t('changelogs.description'),
 })
-
 useSeo({
     title: t('changelogs.title'),
     description: t('changelogs.description'),
@@ -53,7 +44,6 @@ useSeo({
 <template>
     <div class="flex w-full flex-col gap-12 pt-8">
         <h1 class="text-5xl font-bold">{{ $t('changelogs.title') }}</h1>
-
         <UChangelogVersions>
             <UChangelogVersion
                 v-for="(changelog, index) in changelogList"
@@ -87,7 +77,6 @@ useSeo({
                 </template>
             </UChangelogVersion>
         </UChangelogVersions>
-
         <UButton
             v-if="pagination?.hasNext"
             :loading="status === 'pending'"

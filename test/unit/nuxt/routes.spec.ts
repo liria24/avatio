@@ -15,7 +15,6 @@ describe('reserved Setup root paths', () => {
             },
             { path: '/legacy', alias: ['/Alias'], file: 'legacy.vue' },
         ]
-
         expect(derivePageRoutePolicy(pages, ['ja', 'en']).rootPaths).toEqual([
             'alias',
             'faq',

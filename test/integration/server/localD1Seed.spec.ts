@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 import type { D1Database } from '@cloudflare/workers-types'
+import { expect, it } from 'vite-plus/test'
 import { getPlatformProxy } from 'wrangler'
 
 import { getLocalD1Paths } from '../../../config/localD1'
@@ -11,21 +12,18 @@ import { prepareLocalD1 } from '../../../scripts/localDevelopment'
 import { seedLocalD1Snapshot } from '../../../scripts/seedLocalD1'
 
 it('verifies a staged seed, preserves source roles and text, and retains the previous D1 on failure', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'avatio-seed-test-'))
-    if (
-        dirname(directory) !== tmpdir() ||
-        !directory.startsWith(join(tmpdir(), 'avatio-seed-test-'))
-    )
+    const dir = await mkdtemp(join(tmpdir(), 'avatio-seed-test-'))
+    if (dirname(dir) !== tmpdir() || !dir.startsWith(join(tmpdir(), 'avatio-seed-test-')))
         throw new Error('Unsafe test root')
     let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ APP_DB: D1Database }>>> | undefined
     try {
-        await cp(join(process.cwd(), 'drizzle'), join(directory, 'drizzle'), { recursive: true })
-        const paths = prepareLocalD1(directory)
-        const secret = getLocalAuthSecret(directory)
-        const open = (path = paths.proxyPersistencePath) =>
+        await cp(join(process.cwd(), 'drizzle'), join(dir, 'drizzle'), { recursive: true })
+        const paths = prepareLocalD1(dir)
+        const secret = getLocalAuthSecret(dir)
+        const open = (persist = paths.proxyPersistencePath) =>
             getPlatformProxy<{ APP_DB: D1Database }>({
                 configPath: paths.configPath,
-                persist: { path },
+                persist: { path: persist },
                 remoteBindings: false,
             })
         proxy = await open()
@@ -34,20 +32,19 @@ it('verifies a staged seed, preserves source roles and text, and retains the pre
         ).run()
         await proxy.dispose()
         proxy = undefined
-        const dump = join(directory, 'snapshot.sql')
+
+        const dump = join(dir, 'snapshot.sql')
         await writeFile(
             dump,
-            `
-            CREATE TABLE users (id TEXT, name TEXT, username TEXT, display_username TEXT, email TEXT, role TEXT, bio TEXT);
+            `CREATE TABLE users (id TEXT, name TEXT, username TEXT, display_username TEXT, email TEXT, role TEXT, bio TEXT);
             INSERT INTO users VALUES ('source', 'Source', 'source', 'source', 'source@example.test', 'user', CAST(X'41270042e697a5' AS TEXT));
             CREATE TABLE setups (id TEXT, name TEXT, user_id TEXT);
-            INSERT INTO setups VALUES ('seeded', 'Seeded', 'source');
-        `,
+            INSERT INTO setups VALUES ('seeded', 'Seeded', 'source');`,
         )
-        const result = await seedLocalD1Snapshot(directory, dump)
+        const result = await seedLocalD1Snapshot(dir, dump)
         expect(result).toMatchObject({ rows: 2, tables: 2 })
         expect(result.backup).toBeDefined()
-        expect(getLocalAuthSecret(directory)).toBe(secret)
+        expect(getLocalAuthSecret(dir)).toBe(secret)
         proxy = await open()
         expect(
             await proxy.env.APP_DB.prepare(
@@ -59,7 +56,7 @@ it('verifies a staged seed, preserves source roles and text, and retains the pre
         ).toBe(1)
         expect(
             await proxy.env.APP_DB.prepare('SELECT count(*) FROM d1_migrations').first('count(*)'),
-        ).toBe(18)
+        ).toBe(20)
         await proxy.dispose()
         proxy = await open(join(result.backup!, 'v3'))
         expect(await proxy.env.APP_DB.prepare('SELECT id FROM catalog_items').first()).toEqual({
@@ -67,20 +64,21 @@ it('verifies a staged seed, preserves source roles and text, and retains the pre
         })
         await proxy.dispose()
         proxy = undefined
+
         await writeFile(
             dump,
             (await readFile(dump, 'utf8')).replace("'Seeded', 'source'", "'Seeded', 'absent-user'"),
         )
-        await expect(seedLocalD1Snapshot(directory, dump)).rejects.toThrow(
+        await expect(seedLocalD1Snapshot(dir, dump)).rejects.toThrow(
             /import failed|foreign key validation/,
         )
-        proxy = await open(getLocalD1Paths(directory).proxyPersistencePath)
+        proxy = await open(getLocalD1Paths(dir).proxyPersistencePath)
         expect(await proxy.env.APP_DB.prepare('SELECT user_id FROM setups').first()).toEqual({
             user_id: 'source',
         })
-        expect(getLocalAuthSecret(directory)).toBe(secret)
+        expect(getLocalAuthSecret(dir)).toBe(secret)
     } finally {
         await proxy?.dispose()
-        await rm(directory, { recursive: true, force: true })
+        await rm(dir, { recursive: true, force: true })
     }
 }, 120_000)

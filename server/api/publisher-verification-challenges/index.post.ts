@@ -10,7 +10,6 @@ export default authedSessionEventHandler(
             binding: 'RATE_LIMIT_USER_ACTION',
             key: `publisher-verification-challenge:${session.user.id}`,
         })
-
         try {
             return await createPublisherVerificationChallenge({
                 userId: session.user.id,

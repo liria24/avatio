@@ -51,6 +51,6 @@ describe('quality and gated Worker delivery workflow', () => {
             readdirSync(directory)
                 .filter((name) => name.endsWith('.yml'))
                 .sort(),
-        ).toEqual(['quality.yml', 'release.yml'])
+        ).toEqual(['quality.yml', 'release-pr.yml', 'release.yml'])
     })
 })

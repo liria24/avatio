@@ -1,6 +1,5 @@
 <script lang="ts" setup>
-const emit = defineEmits(['close'])
-
+defineEmits(['close'])
 const { state, schema, submit } = useFeedback()
 </script>
 
@@ -8,16 +7,9 @@ const { state, schema, submit } = useFeedback()
     <UModal
         :title="$t('modal.feedback.title')"
         :description="$t('footer.links.feedbackDescription')"
-        :ui="{
-            header: 'p-4 sm:p-4 min-h-0',
-            body: 'p-4 sm:p-4',
-            footer: 'p-4 sm:p-4',
-            content: 'max-w-xl p-4 sm:p-8 rounded-2xl divide-y-0',
-            close: 'sm:top-6 sm:right-6',
-        }"
+        :ui="MODAL_DIALOG_UI"
     >
         <slot />
-
         <template #body>
             <UForm
                 :state
@@ -32,7 +24,6 @@ const { state, schema, submit } = useFeedback()
                         :placeholder="$t('modal.feedback.placeholder')"
                         class="w-full"
                     />
-
                     <template #hint>
                         <UTooltip
                             :text="$t('modal.markdownSupported')"
@@ -49,7 +40,6 @@ const { state, schema, submit } = useFeedback()
                 </UFormField>
             </UForm>
         </template>
-
         <template #footer>
             <div class="flex w-full justify-end">
                 <UButton

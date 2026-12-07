@@ -2,7 +2,6 @@ import { extractColorsFromImageData } from 'extract-colors'
 import { PNG } from 'pngjs/browser'
 
 const log = logger('extractImageColors')
-const MAX_COLORS = 6
 
 interface ExtractedImageColors {
     colors: string[]
@@ -11,34 +10,27 @@ interface ExtractedImageColors {
 }
 
 const extractImageColorsFromPng = (pngBytes: ArrayBuffer | Uint8Array): ExtractedImageColors => {
-    const bytes = pngBytes instanceof ArrayBuffer ? new Uint8Array(pngBytes) : pngBytes
-    const image = PNG.sync.read(Buffer.from(bytes))
+    const image = PNG.sync.read(
+        Buffer.from(pngBytes instanceof ArrayBuffer ? new Uint8Array(pngBytes) : pngBytes),
+    )
     const colors = extractColorsFromImageData(
-        {
-            data: new Uint8ClampedArray(image.data),
-            width: image.width,
-            height: image.height,
-        },
+        { data: new Uint8ClampedArray(image.data), width: image.width, height: image.height },
         {
             pixels: image.width * image.height,
             saturationDistance: 0.5,
             lightnessDistance: 0.65,
             hueDistance: 0.3,
-            colorValidator: (red, green, blue, alpha) => {
-                const saturation = Math.max(red, green, blue) - Math.min(red, green, blue)
-                if (alpha < 128) return false
-                if (saturation < 18 && red > 235 && green > 235 && blue > 235) return false
-                if (red < 18 && green < 18 && blue < 18) return false
-                return true
-            },
+            colorValidator: (r, g, b, a) =>
+                a >= 128 &&
+                !(Math.max(r, g, b) - Math.min(r, g, b) < 18 && r > 235 && g > 235 && b > 235) &&
+                !(r < 18 && g < 18 && b < 18),
         },
     )
-
     return {
         colors: colors
             .sort((a, b) => b.area - a.area)
-            .slice(0, MAX_COLORS)
-            .map((color) => color.hex),
+            .slice(0, 6)
+            .map((c) => c.hex),
         width: image.width,
         height: image.height,
     }

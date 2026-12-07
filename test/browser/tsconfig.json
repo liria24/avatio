@@ -3,7 +3,8 @@
     "compilerOptions": { "types": ["node"] },
     "include": [
         "../../.nuxt/types/nitro-nuxt.d.ts",
-        "../../.nuxt/types/nitro.d.ts",
+        "../../.nuxt/types/server-imports.d.ts",
+        "../../.nuxt/types/shared-imports.d.ts",
         "../../.nuxt/nuxt-files-sdk/storage-registry.d.ts",
         "./**/*.ts",
         "../helpers/**/*.ts",

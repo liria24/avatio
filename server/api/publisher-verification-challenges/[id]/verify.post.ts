@@ -14,7 +14,6 @@ export default authedSessionEventHandler(
             binding: 'RATE_LIMIT_USER_ACTION',
             key: `publisher-verification:${session.user.id}`,
         })
-
         try {
             const ownership = await verifyPublisherVerificationChallenge({
                 id,

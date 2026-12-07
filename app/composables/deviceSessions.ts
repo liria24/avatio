@@ -6,18 +6,18 @@ export interface DeviceSession {
 }
 
 const normalizeDeviceSessions = (sessions: DeviceSession[]) =>
-    sessions.map((entry) => ({
-        ...entry,
+    sessions.map((e) => ({
+        ...e,
         session: {
-            ...entry.session,
-            createdAt: new Date(entry.session.createdAt),
-            updatedAt: new Date(entry.session.updatedAt),
-            expiresAt: new Date(entry.session.expiresAt),
+            ...e.session,
+            createdAt: new Date(e.session.createdAt),
+            updatedAt: new Date(e.session.updatedAt),
+            expiresAt: new Date(e.session.expiresAt),
         },
         user: {
-            ...entry.user,
-            createdAt: new Date(entry.user.createdAt),
-            updatedAt: new Date(entry.user.updatedAt),
+            ...e.user,
+            createdAt: new Date(e.user.createdAt),
+            updatedAt: new Date(e.user.updatedAt),
         },
     }))
 
@@ -31,7 +31,6 @@ export const useDeviceSessions = () => {
             normalizeDeviceSessions(await $fetch<DeviceSession[]>('/api/users/me/sessions')),
         { immediate: false },
     )
-
     const requireClient = () => {
         if (!client) throw new Error('Device session actions are only available in the browser.')
         return client
@@ -45,10 +44,8 @@ export const useDeviceSessions = () => {
         clear: asyncData.clear,
         execute: asyncData.execute,
         refresh: asyncData.refresh,
-        load: async () => {
-            if (asyncData.status.value === 'idle') await asyncData.execute()
-            else await asyncData.refresh()
-        },
+        load: async () =>
+            asyncData.status.value === 'idle' ? asyncData.execute() : asyncData.refresh(),
         switching: readonly(switching),
         switchAccount: async (target: DeviceSession) => {
             if (switching.value || target.user.id === user.value?.id) return

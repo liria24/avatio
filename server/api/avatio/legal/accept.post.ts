@@ -3,25 +3,25 @@ import { z } from 'zod'
 
 import { contentConfig } from '#avatio/content-config'
 
+const bodySchema = z.object({
+    locale: z.string().refine((v) => contentConfig.locales.includes(v)),
+    documents: z
+        .array(legalAcceptanceInputSchema)
+        .min(1)
+        .max(2)
+        .refine((values) => new Set(values.map((v) => v.document)).size === values.length),
+})
+
 export default authedSessionEventHandler(
     async ({ db, event, session }) => {
         applyNoStoreCache(event)
-        const { locale, documents } = await validateBody(
-            z.object({
-                locale: z.string().refine((value) => contentConfig.locales.includes(value)),
-                documents: z
-                    .array(legalAcceptanceInputSchema)
-                    .min(1)
-                    .max(2)
-                    .refine(
-                        (values) =>
-                            new Set(values.map((value) => value.document)).size === values.length,
-                    ),
-            }),
-            { sanitize: true },
+        const { locale, documents } = await validateBody(bodySchema, { sanitize: true })
+        return acceptLegalDocuments(
+            db,
+            session.user.id,
+            await getCurrentLegalDocuments(event, locale),
+            documents,
         )
-        const current = await getCurrentLegalDocuments(event, locale)
-        return acceptLegalDocuments(db, session.user.id, current, documents)
     },
     { rejectBannedUser: true },
 )

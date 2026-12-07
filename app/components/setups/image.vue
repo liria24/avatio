@@ -1,50 +1,50 @@
 <script setup lang="ts">
 defineOptions({ inheritAttrs: false })
 const { src } = defineProps<{ src?: string }>()
+const attrs = useAttrs()
+const eager = computed(() => attrs.loading === 'eager')
 const image = useTemplateRef('image')
-const state = ref<'loading' | 'revealing' | 'ready' | 'error'>(src ? 'loading' : 'error')
-const motion = usePreferredReducedMotion()
-const events = computed(() => {
-    const source = src
-    return {
-        load: (event: Event) => {
-            if (source === src) loaded(event)
-        },
-        error: (event: Event | string) => {
-            if (source === src) failed(event)
-        },
-    }
-})
+const initialState = () => (!src ? 'error' : eager.value ? 'ready' : 'loading')
+const state = ref<'loading' | 'revealing' | 'ready' | 'error'>(initialState())
+const motion = useSharedReducedMotion()
 let mounted = false
-const { start, stop } = useTimeoutFn(
-    () => {
-        state.value = 'ready'
-    },
-    180,
-    { immediate: false },
-)
-function finish() {
+
+const { start, stop } = useTimeoutFn(() => (state.value = 'ready'), 180, { immediate: false })
+const finish = () => {
     stop()
     state.value = 'ready'
 }
-function loaded(event: Event) {
-    const element = image.value?.imgEl
-    if (!mounted || !element || (event.target && event.target !== element)) return
-    if (!element.complete || !element.naturalWidth) return
-    if (state.value !== 'loading') return
+const loaded = (e: Event) => {
+    const el = image.value?.imgEl
+    if (
+        !mounted ||
+        !el ||
+        (e.target && e.target !== el) ||
+        !el.complete ||
+        !el.naturalWidth ||
+        state.value !== 'loading'
+    )
+        return
     if (motion.value === 'reduce') return finish()
     state.value = 'revealing'
     start()
 }
-function failed(event: Event | string) {
-    if (typeof event !== 'string' && event.target && event.target !== image.value?.imgEl) return
+const failed = (e: Event | string) => {
+    if (typeof e !== 'string' && e.target && e.target !== image.value?.imgEl) return
     stop()
     state.value = 'error'
 }
-function inspect() {
-    const element = image.value?.imgEl
-    if (!src || (element?.complete && !element.naturalWidth)) state.value = 'error'
-    else if (element?.complete && element.naturalWidth > 0) finish()
+const events = computed(() => {
+    const source = src
+    return {
+        load: (e: Event) => source === src && loaded(e),
+        error: (e: Event | string) => source === src && failed(e),
+    }
+})
+const inspect = () => {
+    const el = image.value?.imgEl
+    if (!src || (el?.complete && !el.naturalWidth)) state.value = 'error'
+    else if (el?.complete && el.naturalWidth > 0) finish()
 }
 onMounted(() => {
     mounted = true
@@ -54,14 +54,12 @@ watch(
     () => src,
     async () => {
         stop()
-        state.value = src ? 'loading' : 'error'
+        state.value = initialState()
         await nextTick()
         inspect()
     },
 )
-watch(motion, (value) => {
-    if (value === 'reduce' && state.value === 'revealing') finish()
-})
+watch(motion, (v) => v === 'reduce' && state.value === 'revealing' && finish())
 </script>
 
 <template>
@@ -71,8 +69,8 @@ watch(motion, (value) => {
         :data-state="state"
     >
         <USkeleton
-            as="span"
             v-if="state === 'loading' || state === 'revealing'"
+            as="span"
             aria-hidden="true"
             class="setup-skeleton pointer-events-none absolute inset-0 animate-none rounded-[inherit]"
         />
@@ -80,7 +78,11 @@ watch(motion, (value) => {
             :key="src"
             ref="image"
             v-bind="$attrs"
-            :src="src"
+            :src
+            :width="attrs.width as string | number | undefined"
+            :height="attrs.height as string | number | undefined"
+            :sizes="attrs.sizes as string | undefined"
+            :alt="typeof attrs.alt === 'string' ? attrs.alt : ''"
             class="setup-image-content relative"
             @load="events.load"
             @error="events.error"

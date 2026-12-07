@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 
-const throwIfValidationFailed = <T>(
+const unwrap = <T>(
     tag: string,
     result: z.ZodSafeParseSuccess<T> | z.ZodSafeParseError<unknown>,
 ): T => {
@@ -15,7 +15,7 @@ export const validateBody = async <T extends z.ZodTypeAny>(
     s: T,
     o?: { sanitize?: boolean },
 ): Promise<z.infer<T>> =>
-    throwIfValidationFailed(
+    unwrap(
         'validateBody',
         await readValidatedBody(useEvent(), (b) =>
             s.safeParse(sanitizeObject(b, { html: o?.sanitize === true })),
@@ -23,19 +23,13 @@ export const validateBody = async <T extends z.ZodTypeAny>(
     )
 
 export const validateFormData = async <T extends z.ZodTypeAny>(s: T): Promise<z.infer<T>> =>
-    throwIfValidationFailed(
+    unwrap(
         'validateFormData',
         s.safeParse(Object.fromEntries((await readFormData(useEvent())).entries())),
     )
 
 export const validateParams = async <T extends z.ZodTypeAny>(s: T): Promise<z.infer<T>> =>
-    throwIfValidationFailed(
-        'validateParams',
-        await getValidatedRouterParams(useEvent(), (p) => s.safeParse(p)),
-    )
+    unwrap('validateParams', await getValidatedRouterParams(useEvent(), (p) => s.safeParse(p)))
 
 export const validateQuery = async <T extends z.ZodTypeAny>(s: T): Promise<z.infer<T>> =>
-    throwIfValidationFailed(
-        'validateQuery',
-        await getValidatedQuery(useEvent(), (q) => s.safeParse(q)),
-    )
+    unwrap('validateQuery', await getValidatedQuery(useEvent(), (q) => s.safeParse(q)))

@@ -1,7 +1,8 @@
+import { sql } from 'drizzle-orm'
 import { EmptyFilter } from 'drizzle-orm/relations'
 import { z } from 'zod'
 
-export const adminReportQuerySchema = z.object({
+const adminReportQuerySchema = z.object({
     sort: z.enum(['asc', 'desc']).optional().default('desc'),
     reporterId: z.string().nullable().optional(),
     page: z.coerce.number().min(1).optional().default(1),
@@ -16,3 +17,53 @@ export const adminReportQuerySchema = z.object({
 
 export const getAdminReportResolvedFilter = (status: 'open' | 'closed' | 'all') =>
     status === 'open' ? { eq: false } : status === 'closed' ? { eq: true } : EmptyFilter
+
+export const adminReportUserColumns = {
+    id: true,
+    username: true,
+    name: true,
+    image: true,
+} as const
+
+export const adminReportFlagColumns = {
+    id: true,
+    createdAt: true,
+    spam: true,
+    hate: true,
+    infringe: true,
+    badImage: true,
+    other: true,
+    comment: true,
+    isResolved: true,
+} as const
+
+export async function queryAdminReports<TRow extends { count: number }, TOut = TRow>(
+    load: (params: {
+        extras: { count: ReturnType<typeof sql<number>> }
+        where: {
+            reporterId: { eq: string } | typeof EmptyFilter
+            isResolved: ReturnType<typeof getAdminReportResolvedFilter>
+        }
+        limit: number
+        offset: number
+        orderBy: { createdAt: 'asc' | 'desc' }
+    }) => Promise<TRow[]>,
+    map?: (rows: TRow[]) => Promise<TOut[]> | TOut[],
+) {
+    const { sort, reporterId, page, limit, status } = await validateQuery(adminReportQuerySchema)
+    const offset = (page - 1) * limit
+    const rows = await load({
+        extras: { count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)` },
+        where: {
+            reporterId: reporterId ? { eq: reporterId } : EmptyFilter,
+            isResolved: getAdminReportResolvedFilter(status),
+        },
+        limit,
+        offset,
+        orderBy: { createdAt: sort },
+    })
+    return {
+        data: map ? await map(rows) : (rows as unknown as TOut[]),
+        pagination: createPagination(rows[0]?.count || 0, page, limit, offset),
+    }
+}

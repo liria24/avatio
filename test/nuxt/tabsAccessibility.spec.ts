@@ -1,9 +1,11 @@
 import { mockNuxtImport, mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import { ref } from 'vue'
 
 import HomePage from '~/pages/index.vue'
 import ComposePage from '~/pages/setup/compose.vue'
+
+import { paginationMeta, slotStub } from '../helpers/vueStubs'
 
 const mocks = vi.hoisted(() => ({
     user: { value: { id: 'tab-user', username: 'tab-user' } },
@@ -21,16 +23,15 @@ mockNuxtImport('useMediaQuery', () => () => ref(false))
 
 const requests: URLSearchParams[] = []
 registerEndpoint('/api/setups', (event) => {
-    const url = new URL(event.node.req.url ?? '/', 'http://localhost')
-    requests.push(url.searchParams)
-    return { data: [], pagination: { page: 1, limit: 24, total: 0, totalPages: 0, hasNext: false } }
+    requests.push(new URL(event.node.req.url ?? '/', 'http://localhost').searchParams)
+    return { data: [], pagination: paginationMeta(1, 24, 0) }
 })
 beforeEach(() => {
     clearNuxtData()
     requests.length = 0
 })
 
-it('loads home tabs only on activation, preserves route selection, and provides associated panels', async () => {
+it('loads home tabs only on activation, preserves route selection, and associates panels', async () => {
     const wrapper = await mountSuspended(HomePage, {
         route: '/',
         attachTo: document.body,
@@ -56,7 +57,7 @@ it('loads home tabs only on activation, preserves route selection, and provides 
     wrapper.unmount()
 })
 
-it('keeps both mobile editing panels mounted while keyboard activation changes the visible panel', async () => {
+it('keeps both mobile editing panels mounted while keyboard activation changes visibility', async () => {
     mocks.compose = {
         values: ref({}),
         editingSetupId: ref(null),
@@ -64,26 +65,24 @@ it('keeps both mobile editing panels mounted while keyboard activation changes t
         changed: ref(false),
         initialize: vi.fn(),
     }
+    const inputStub = (id: string) => ({
+        setup: () => ({ value: ref('') }),
+        template: `<input v-model="value" data-testid="${id}" />`,
+    })
     const wrapper = await mountSuspended(ComposePage, {
         route: '/',
         attachTo: document.body,
         global: {
             stubs: {
-                SetupsComposeDraftsModal: { template: '<div><slot /></div>' },
-                SetupsComposeDetails: {
-                    setup: () => ({ value: ref('') }),
-                    template: '<input v-model="value" data-testid="details-input" />',
-                },
-                SetupsComposeItems: {
-                    setup: () => ({ value: ref('') }),
-                    template: '<input v-model="value" data-testid="items-input" />',
-                },
+                SetupsComposeDraftsModal: slotStub(),
+                SetupsComposeDetails: inputStub('details-input'),
+                SetupsComposeItems: inputStub('items-input'),
             },
         },
     })
     const tabs = wrapper.findAll('[role="tab"]')
-    const detailsInput = wrapper.get('[data-testid="details-input"]')
-    await detailsInput.setValue('Unsaved title')
+    const details = wrapper.get('[data-testid="details-input"]')
+    await details.setValue('Unsaved title')
     await tabs[1]!.trigger('focus')
     expect(tabs[0]!.attributes('aria-selected')).toBe('true')
     await tabs[1]!.trigger('keydown', { key: 'Enter' })
@@ -94,8 +93,8 @@ it('keeps both mobile editing panels mounted while keyboard activation changes t
     await wrapper.get('[data-testid="items-input"]').setValue('Unsubmitted search')
     await tabs[0]!.trigger('keydown', { key: ' ' })
     await nextTick()
-    expect(wrapper.get('[data-testid="details-input"]').element).toBe(detailsInput.element)
-    expect((detailsInput.element as HTMLInputElement).value).toBe('Unsaved title')
+    expect(wrapper.get('[data-testid="details-input"]').element).toBe(details.element)
+    expect((details.element as HTMLInputElement).value).toBe('Unsaved title')
     expect((wrapper.get('[data-testid="items-input"]').element as HTMLInputElement).value).toBe(
         'Unsubmitted search',
     )

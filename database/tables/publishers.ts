@@ -1,18 +1,14 @@
-import { foreignKey, index, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 import { users } from './auth'
-import { boolean, now, timestamp, uuid } from './columns'
+import { boolean, fk, now, timestamp, timestamps, uuid } from './columns'
 
 /** Avatio-owned publisher identity, independent from a provider account. */
 export const publishers = snakeCase.table(
     'publishers',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         displayNameOverride: text(),
         imageOverride: text(),
     },
@@ -24,11 +20,7 @@ export const publisherSources = snakeCase.table(
     'publisher_sources',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         publisherId: text().notNull(),
         providerKey: text().notNull(),
         externalId: text().notNull(),
@@ -44,13 +36,7 @@ export const publisherSources = snakeCase.table(
             table.providerKey,
             table.externalId,
         ),
-        foreignKey({
-            name: 'publisher_sources_publisher_id_fkey',
-            columns: [table.publisherId],
-            foreignColumns: [publishers.id],
-        })
-            .onDelete('restrict')
-            .onUpdate('cascade'),
+        fk('publisher_sources_publisher_id_fkey', table.publisherId, publishers.id, 'restrict'),
     ],
 )
 
@@ -64,23 +50,10 @@ export const userPublishers = snakeCase.table(
         publisherId: text().notNull(),
     },
     (table) => [
-        index('user_publishers_user_id_idx').on(table.userId),
         index('user_publishers_publisher_id_idx').on(table.publisherId),
         uniqueIndex('user_publishers_user_publisher_uidx').on(table.userId, table.publisherId),
-        foreignKey({
-            name: 'user_publishers_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'user_publishers_publisher_id_fkey',
-            columns: [table.publisherId],
-            foreignColumns: [publishers.id],
-        })
-            .onDelete('restrict')
-            .onUpdate('cascade'),
+        fk('user_publishers_user_id_fkey', table.userId, users.id),
+        fk('user_publishers_publisher_id_fkey', table.publisherId, publishers.id, 'restrict'),
     ],
 )
 
@@ -95,26 +68,18 @@ export const publisherSourceOwnerships = snakeCase.table(
         verifiedAt: timestamp().notNull(),
     },
     (table) => [
-        index('publisher_source_ownerships_user_id_idx').on(table.userId),
         index('publisher_source_ownerships_source_id_idx').on(table.publisherSourceId),
         uniqueIndex('publisher_source_ownerships_user_source_uidx').on(
             table.userId,
             table.publisherSourceId,
         ),
-        foreignKey({
-            name: 'publisher_source_ownerships_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'publisher_source_ownerships_source_id_fkey',
-            columns: [table.publisherSourceId],
-            foreignColumns: [publisherSources.id],
-        })
-            .onDelete('restrict')
-            .onUpdate('cascade'),
+        fk('publisher_source_ownerships_user_id_fkey', table.userId, users.id),
+        fk(
+            'publisher_source_ownerships_source_id_fkey',
+            table.publisherSourceId,
+            publisherSources.id,
+            'restrict',
+        ),
     ],
 )
 
@@ -134,19 +99,11 @@ export const publisherVerificationChallenges = snakeCase.table(
         index('publisher_verification_challenges_user_id_idx').on(table.userId),
         index('publisher_verification_challenges_source_id_idx').on(table.publisherSourceId),
         index('publisher_verification_challenges_expires_at_idx').on(table.expiresAt),
-        foreignKey({
-            name: 'publisher_verification_challenges_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'publisher_verification_challenges_source_id_fkey',
-            columns: [table.publisherSourceId],
-            foreignColumns: [publisherSources.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('publisher_verification_challenges_user_id_fkey', table.userId, users.id),
+        fk(
+            'publisher_verification_challenges_source_id_fkey',
+            table.publisherSourceId,
+            publisherSources.id,
+        ),
     ],
 )

@@ -3,19 +3,19 @@ import { z } from 'zod'
 import { contentConfig } from '#avatio/content-config'
 
 const log = logger('authoredContent')
+const paramsSchema = z.object({ slug: z.string().regex(/^[a-z0-9]+(?:[/-][a-z0-9]+)*$/i) })
+const querySchema = z.object({
+    locale: z
+        .string()
+        .refine((v) => contentConfig.locales.includes(v))
+        .default(contentConfig.fallbackLocale),
+})
 
 export default promiseEventHandler(async ({ event }) => {
-    const { slug } = await validateParams(
-        z.object({ slug: z.string().regex(/^[a-z0-9]+(?:[/-][a-z0-9]+)*$/i) }),
-    )
-    const { locale } = await validateQuery(
-        z.object({
-            locale: z
-                .string()
-                .refine((value) => contentConfig.locales.includes(value))
-                .default(contentConfig.fallbackLocale),
-        }),
-    )
+    const [{ slug }, { locale }] = await Promise.all([
+        validateParams(paramsSchema),
+        validateQuery(querySchema),
+    ])
     let page
     try {
         page = await (await getContentService(event)).getPage(slug, locale)
@@ -29,6 +29,6 @@ export default promiseEventHandler(async ({ event }) => {
         throw createError({ statusCode: 503, message: 'Content is temporarily unavailable.' })
     }
     if (!page) throw createError({ statusCode: 404, message: 'Page not found.' })
-    setResponseHeader(event, 'Cache-Control', 'public, max-age=60, s-maxage=300')
+    applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.content])
     return page
 })

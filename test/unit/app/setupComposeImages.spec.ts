@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { computed, effectScope, ref } from 'vue'
 
 import { useSetupComposeImages } from '../../../app/composables/setupComposeImages'
 
-const uploadedImage = (name: string) => ({
+const uploaded = (name: string) => ({
     url: `https://files.example.com/setup/user/${name}`,
     objectKey: `setup/user/${name}`,
     contentType: 'image/png',
@@ -23,14 +23,16 @@ describe('setup compose image uploads', () => {
         const uploadImage = vi
             .fn()
             .mockRejectedValueOnce(new Error('temporary'))
-            .mockResolvedValueOnce(uploadedImage('second.png'))
-            .mockResolvedValueOnce(uploadedImage('first.png'))
-        vi.stubGlobal('uploadImage', uploadImage)
-        vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
-        vi.stubGlobal('useI18n', () => ({ t: (key: string) => key }))
-        vi.stubGlobal('ref', ref)
-        vi.stubGlobal('computed', computed)
-
+            .mockResolvedValueOnce(uploaded('second.png'))
+            .mockResolvedValueOnce(uploaded('first.png'))
+        for (const [k, v] of Object.entries({
+            uploadImage,
+            useToast: () => ({ add: vi.fn() }),
+            useI18n: () => ({ t: (k: string) => k }),
+            ref,
+            computed,
+        }))
+            vi.stubGlobal(k, v)
         const scope = effectScope()
         const compose = scope.run(() =>
             useSetupComposeImages(images, (next) => (images.value = next), metadata),
@@ -39,16 +41,12 @@ describe('setup compose image uploads', () => {
             new File(['first'], 'first.png', { type: 'image/png' }),
             new File(['second'], 'second.png', { type: 'image/png' }),
         ])
-
-        await vi.waitFor(() => expect(images.value).toEqual([uploadedImage('second.png').url]))
+        await vi.waitFor(() => expect(images.value).toEqual([uploaded('second.png').url]))
         const failed = compose.uploads.value.find(({ status }) => status === 'failed')
         expect(failed?.file.name).toBe('first.png')
         compose.retryUpload(failed!.id)
         await vi.waitFor(() =>
-            expect(images.value).toEqual([
-                uploadedImage('first.png').url,
-                uploadedImage('second.png').url,
-            ]),
+            expect(images.value).toEqual([uploaded('first.png').url, uploaded('second.png').url]),
         )
         scope.stop()
     })

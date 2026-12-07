@@ -2,15 +2,29 @@ import { CloudflareCacheInvalidator, CloudflareFeatureFlags } from '@avatio/clou
 import type { CacheInvalidator, FileStorage } from '@avatio/core'
 import type { ProviderHttpClient } from '@avatio/nuxt/runtime/server/catalog/providers'
 import type { CacheContext } from '@cloudflare/workers-types'
-import type { H3Event } from '@nuxt/nitro-server/h3'
+import { useRequest } from 'nitro/context'
+import type { H3Event } from 'nitro/h3'
 
-type CloudflareRequestContext = {
+type CloudflareContextHolder = {
     cloudflare?: {
-        context?: {
-            cache?: CacheContext
-        }
+        context?: { cache?: CacheContext; waitUntil?: (promise: Promise<unknown>) => void }
     }
 }
+
+type CloudflareEvent = H3Event & {
+    runtime?: CloudflareContextHolder
+    context?: CloudflareContextHolder
+    waitUntil?: (promise: Promise<unknown>) => void
+}
+
+const getWaitUntil = (source: {
+    waitUntil?: (p: Promise<unknown>) => void
+    runtime?: CloudflareContextHolder
+    context?: CloudflareContextHolder
+}) =>
+    source.waitUntil ??
+    source.runtime?.cloudflare?.context?.waitUntil?.bind(source.runtime.cloudflare.context) ??
+    source.context?.cloudflare?.context?.waitUntil?.bind(source.context.cloudflare.context)
 
 export const getFeatureFlags = (event?: H3Event) =>
     new CloudflareFeatureFlags(getRuntimeEnv(event).FLAGS)
@@ -29,39 +43,48 @@ export const getFileStorage = (): FileStorage => {
     }
 }
 
-const getRequestCacheContext = (event: H3Event) =>
-    (event.context as CloudflareRequestContext).cloudflare?.context?.cache
-
 export const createCacheInvalidator = (cache?: CacheContext): CacheInvalidator =>
     new CloudflareCacheInvalidator(cache)
 
-export const getCacheInvalidator = (event: H3Event): CacheInvalidator =>
-    createCacheInvalidator(getRequestCacheContext(event))
+export const getCacheInvalidator = (event: H3Event): CacheInvalidator => {
+    const cfEvent = event as CloudflareEvent
+    return createCacheInvalidator(
+        (cfEvent.runtime?.cloudflare?.context ?? cfEvent.context?.cloudflare?.context)?.cache,
+    )
+}
 
 export const runAfterResponse = (promise: Promise<unknown>) => {
-    try {
-        const event = useEvent()
-
-        if (event.waitUntil) {
-            event.waitUntil(promise)
-            return
+    for (const resolve of [
+        () => getWaitUntil(useEvent() as CloudflareEvent),
+        () =>
+            getWaitUntil(
+                useRequest() as Request & {
+                    waitUntil?: (p: Promise<unknown>) => void
+                    runtime?: CloudflareContextHolder
+                },
+            ),
+    ]) {
+        try {
+            const waitUntil = resolve()
+            if (waitUntil) {
+                waitUntil(promise)
+                return
+            }
+        } catch {
+            // Outside request context (e.g. Cloudflare Queue consumer).
         }
-    } catch {
-        // Not running inside an H3 request context, such as a Cloudflare Queue consumer.
     }
-
-    void promise.catch((error) => {
-        logger('waitUntil').error('Background task failed:', error)
-    })
+    void promise.catch((error) => logger('waitUntil').error('Background task failed:', error))
 }
 
 export const providerHttpClient: ProviderHttpClient = {
     async get<T>(url: string) {
-        const response = await $fetch.raw<T | null>(url, { ignoreResponseError: true })
-        return {
-            status: response.status,
-            ok: response.ok,
-            data: response._data ?? null,
-        }
+        const response = await fetch(url)
+        const data = response.ok
+            ? (((response.headers.get('content-type') ?? '').includes('application/json')
+                  ? await response.json()
+                  : await response.text()) as T)
+            : null
+        return { status: response.status, ok: response.ok, data }
     },
 }

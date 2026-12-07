@@ -10,17 +10,16 @@ export const getPublisherRepository = () => {
     return new SQLitePublisherRepository(db, (queries) => executeAppBatch(db, queries))
 }
 
-export const getPublisherVerificationProviderRegistry = () => {
-    const proxyBaseUrl = getRuntimeEnvString('BOOTH_PROXY_URL')
-
-    return new PublisherVerificationProviderRegistry([
-        new BoothPublisherVerificationProvider({ proxyBaseUrl, http: providerHttpClient }),
+export const getPublisherVerificationProviderRegistry = () =>
+    new PublisherVerificationProviderRegistry([
+        new BoothPublisherVerificationProvider({
+            proxyBaseUrl: getRuntimeEnvString('BOOTH_PROXY_URL'),
+            http: providerHttpClient,
+        }),
     ])
-}
 
 export const throwPublisherVerificationHttpError = (error: unknown): never => {
     if (!(error instanceof PublisherVerificationError)) throw error
-
     if (error.code === 'challenge-not-found') throw serverError.notFound()
     if (error.code === 'challenge-expired')
         throw createError({ statusCode: 410, statusMessage: 'Gone' })

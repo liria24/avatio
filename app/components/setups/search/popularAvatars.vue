@@ -1,8 +1,5 @@
 <script lang="ts" setup>
-const emit = defineEmits<{
-    (e: 'select', id: CatalogItemView['id']): void
-}>()
-
+const emit = defineEmits<{ select: [id: CatalogItemView['id']] }>()
 const { data: popularAvatars } = await useFetch('/api/items/popular-avatars', {
     key: 'popular-avatars',
     dedupe: 'defer',
@@ -30,31 +27,21 @@ const { data: popularAvatars } = await useFetch('/api/items/popular-avatars', {
                 <div
                     class="absolute inset-0 flex items-center justify-center bg-black/60 opacity-0 transition-opacity group-hover:opacity-100"
                 >
-                    <span class="p-1 text-center text-sm font-semibold text-white">
-                        {{ avatar.displayNameOverride || avatarShortName(avatar.name) }}
-                    </span>
+                    <span class="p-1 text-center text-sm font-semibold text-white">{{
+                        avatar.displayNameOverride || avatarShortName(avatar.name)
+                    }}</span>
                 </div>
-
                 <NuxtImg
-                    v-slot="{ src, isLoaded, imgAttrs }"
                     :src="avatar.image || undefined"
-                    :width="256"
-                    :height="256"
+                    :width="128"
+                    :height="128"
                     format="avif"
                     fit="cover"
-                    custom
-                >
-                    <img
-                        v-if="isLoaded"
-                        v-bind="imgAttrs"
-                        :src
-                        alt=""
-                        loading="lazy"
-                        fetchpriority="low"
-                        class="aspect-square shrink-0 rounded-lg object-cover"
-                    />
-                    <USkeleton v-else class="aspect-square shrink-0 rounded-lg object-cover" />
-                </NuxtImg>
+                    alt=""
+                    loading="lazy"
+                    fetchpriority="low"
+                    class="bg-muted aspect-square size-full shrink-0 rounded-lg object-cover"
+                />
             </button>
         </div>
     </div>

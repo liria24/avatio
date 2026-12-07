@@ -2,19 +2,15 @@ import { setups } from '@@/database/schema'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 
-const params = z.object({
-    id: z.string(),
-})
+const params = z.object({ id: z.string() })
 
 export default authedSessionEventHandler(
     async ({ event, session, db }) => {
         const { id } = await validateParams(params)
-
         const data = await db.query.setups.findFirst({
             where: { id: { eq: id } },
             columns: { userId: true, name: true },
         })
-
         if (!data) throw serverError.notFound()
         if (data.userId !== session.user.id) throw serverError.forbidden()
 
@@ -24,26 +20,24 @@ export default authedSessionEventHandler(
             .returning({ id: setups.id })
         if (!deleted) throw serverError.notFound()
 
-        await invalidateCacheResources(
-            event,
-            {
-                setups: [id],
-                collections: [EDGE_CACHE_TAGS.popularAvatars, EDGE_CACHE_TAGS.setups],
-            },
-            'setup delete',
-        )
-
-        await createAuditLog(db, {
-            userId: session.user.id,
-            action: 'setup_delete',
-            targetType: 'setup',
-            targetId: id.toString(),
-            details: data.name,
-        })
-
+        await Promise.all([
+            invalidateCacheResources(
+                event,
+                {
+                    setups: [id],
+                    collections: [EDGE_CACHE_TAGS.popularAvatars, EDGE_CACHE_TAGS.setups],
+                },
+                'setup delete',
+            ),
+            createAuditLog(db, {
+                userId: session.user.id,
+                action: 'setup_delete',
+                targetType: 'setup',
+                targetId: id.toString(),
+                details: data.name,
+            }),
+        ])
         return null
     },
-    {
-        rejectBannedUser: true,
-    },
+    { rejectBannedUser: true },
 )

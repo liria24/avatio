@@ -3,18 +3,58 @@ import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 
 import type { D1Database } from '@cloudflare/workers-types'
+import { drizzle } from 'drizzle-orm/d1'
 
-const migrations = readdirSync('drizzle')
-    .sort()
-    .map((directory) => readFileSync(join('drizzle', directory, 'migration.sql'), 'utf8'))
-    .join('\n')
+import { relations } from '../../database/relations'
+
+export const migrationDirectories = readdirSync('drizzle').sort()
+export const readMigration = (directory: string) =>
+    readFileSync(join('drizzle', directory, 'migration.sql'), 'utf8')
+
+export const applyMigration = (
+    sqlite: DatabaseSync,
+    directory: string,
+    transform?: (sql: string) => string,
+) => {
+    const sql = readMigration(directory)
+    sqlite.exec('BEGIN')
+    try {
+        sqlite.exec(transform ? transform(sql) : sql)
+        sqlite.exec('COMMIT')
+    } catch (error) {
+        sqlite.exec('ROLLBACK')
+        throw error
+    }
+}
+
+export const qAll = (sqlite: DatabaseSync, sql: string, ...params: SQLInputValue[]) =>
+    sqlite.prepare(sql).all(...params)
+export const qOne = (sqlite: DatabaseSync, sql: string, ...params: SQLInputValue[]) =>
+    sqlite.prepare(sql).get(...params)
+export const qCount = (sqlite: DatabaseSync, table: string) =>
+    Number((qOne(sqlite, `SELECT count(*) AS c FROM ${table}`) as { c: number }).c)
+
+export const seedSqliteUsers = (sqlite: DatabaseSync, ids: string[], domain = 'example.com') => {
+    const stmt = sqlite.prepare(
+        'INSERT INTO users (id, name, username, display_username, email) VALUES (?, ?, ?, ?, ?)',
+    )
+    for (const id of ids) stmt.run(id, id, id, id, `${id}@${domain}`)
+}
+
+export const migrateUpTo = (before?: string) => {
+    const sqlite = new DatabaseSync(':memory:')
+    sqlite.exec('PRAGMA foreign_keys = ON')
+    for (const dir of migrationDirectories) {
+        if (before && dir >= before) break
+        sqlite.exec(readMigration(dir))
+    }
+    return sqlite
+}
 
 /** Exercise actual Drizzle SQL and atomic D1 batches without remote credentials. */
 export const createTestD1 = () => {
-    const sqlite = new DatabaseSync(':memory:')
-    sqlite.exec('PRAGMA foreign_keys = ON')
-    sqlite.exec(migrations)
-    const prepare = (query: string, parameters: SQLInputValue[] = []) => ({
+    const sqlite = migrateUpTo()
+    const prepare = (query: string, params: SQLInputValue[] = []) => ({
         bind: (...values: SQLInputValue[]) => {
             if (values.length > 100)
                 throw new Error(
@@ -23,20 +63,19 @@ export const createTestD1 = () => {
             return prepare(query, values)
         },
         async all() {
-            const results = sqlite.prepare(query).all(...parameters)
             return {
                 success: true,
-                results,
+                results: sqlite.prepare(query).all(...params),
                 meta: { changes: Number(sqlite.prepare('SELECT changes() AS count').get()!.count) },
             }
         },
         async raw() {
-            const statement = sqlite.prepare(query)
-            statement.setReturnArrays(true)
-            return statement.all(...parameters)
+            const stmt = sqlite.prepare(query)
+            stmt.setReturnArrays(true)
+            return stmt.all(...params)
         },
         async first() {
-            return sqlite.prepare(query).get(...parameters) ?? null
+            return sqlite.prepare(query).get(...params) ?? null
         },
         async run() {
             return this.all()
@@ -58,4 +97,9 @@ export const createTestD1 = () => {
         },
     }
     return { sqlite, binding: client as unknown as D1Database }
+}
+
+export const createTestDb = () => {
+    const d1 = createTestD1()
+    return { ...d1, db: drizzle(d1.binding, { relations }) }
 }

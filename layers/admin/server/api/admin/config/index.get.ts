@@ -1,4 +1,1 @@
-export default promiseEventHandler(async ({ db, event }) => {
-    await requireAdminSession(event)
-    return readAppConfig(db, event)
-})
+export default adminEventHandler(({ db, event }) => readAppConfig(db, event))

@@ -2,33 +2,21 @@ import { feedbacks } from '@@/database/schema'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 
-const params = z.object({
-    id: z.union([z.string().transform((val) => Number(val)), z.number()]),
-})
-
+const params = z.object({ id: z.coerce.number() })
 const body = z
-    .object({
-        isClosed: z.union([z.boolean(), z.stringbool()]),
-    })
+    .object({ isClosed: z.union([z.boolean(), z.stringbool()]) })
     .partial()
-    .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    .refine((d) => Object.values(d).some((v) => v !== undefined), {
         message: 'At least one field must be provided',
     })
 
-export default promiseEventHandler<Feedback>(async ({ db, event }) => {
-    await requireAdminSession(event)
-    const { id } = await validateParams(params)
-    const { isClosed } = await validateBody(body)
-
+export default adminEventHandler<Feedback>(async ({ db }) => {
+    const [{ id }, { isClosed }] = await Promise.all([validateParams(params), validateBody(body)])
     const [data] = await db
         .update(feedbacks)
-        .set({
-            isClosed,
-        })
+        .set({ isClosed })
         .where(eq(feedbacks.id, id))
         .returning()
-
     if (!data) throw serverError.notFound()
-
     return data
 })

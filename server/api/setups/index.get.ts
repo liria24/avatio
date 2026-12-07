@@ -1,9 +1,9 @@
-import { bookmarks } from '@@/database/schema'
-import { sql } from 'drizzle-orm'
+import { bookmarks, catalogItems, itemSources, setupEntries } from '@@/database/schema'
+import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { EmptyFilter } from 'drizzle-orm/relations'
 import { z } from 'zod'
 
-const query = z.object({
+const querySchema = z.object({
     q: z.string().optional(),
     orderBy: z.enum(['createdAt', 'name']).optional(),
     sort: z.enum(['asc', 'desc']).optional().default('desc'),
@@ -16,27 +16,20 @@ const query = z.object({
     limit: z.coerce.number().min(1).max(API_LIMIT_MAX).optional().default(SETUPS_API_DEFAULT_LIMIT),
 })
 
-export default sessionEventHandler(async ({ event, session, db }) => {
+export default promiseEventHandler(async ({ event, db }) => {
     const { q, orderBy, sort, username, itemId, tag, bookmarked, includePrivate, page, limit } =
-        await validateQuery(query)
-
+        await validateQuery(querySchema)
+    const session = bookmarked || includePrivate ? await getRequestSession(event) : null
     if (bookmarked && !session) throw serverError.unauthorized()
 
-    // bookmarked === true かつ orderByが未指定の場合、bookmarks.createdAtでソート
     const effectiveOrderBy = bookmarked && !orderBy ? 'bookmarkCreatedAt' : orderBy || 'createdAt'
-    const effectiveSort = sort
-
     const offset = (page - 1) * limit
-
     const shouldShowPrivate =
         (bookmarked && session) ||
         (username && session?.user.username === username && includePrivate === true)
 
-    const data = await db.query.setups.findMany({
-        extras: {
-            count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)`,
-        },
-        limit,
+    const rows = await db.query.setups.findMany({
+        limit: limit + 1,
         offset,
         where: {
             hidAt: { isNull: true },
@@ -57,43 +50,14 @@ export default sessionEventHandler(async ({ event, session, db }) => {
         },
         orderBy:
             effectiveOrderBy === 'bookmarkCreatedAt'
-                ? (table) => sql`(
-                    SELECT ${bookmarks.createdAt}
-                    FROM ${bookmarks}
-                    WHERE ${bookmarks.setupId} = ${table.id}
-                    AND ${bookmarks.userId} = ${session!.user.id}
-                ) ${effectiveSort === 'asc' ? sql`ASC` : sql`DESC`}`
-                : {
-                      [effectiveOrderBy]: effectiveSort,
-                  },
-        columns: {
-            id: true,
-            createdAt: true,
-            updatedAt: true,
-            public: true,
-            name: true,
-            hidAt: true,
-        },
+                ? (table) =>
+                      sql`(SELECT ${bookmarks.createdAt} FROM ${bookmarks} WHERE ${bookmarks.setupId} = ${table.id} AND ${bookmarks.userId} = ${session!.user.id}) ${sort === 'asc' ? sql`ASC` : sql`DESC`}`
+                : { [effectiveOrderBy]: sort },
+        columns: { id: true, createdAt: true, public: true, name: true },
         with: {
             user: {
-                columns: {
-                    username: true,
-                    name: true,
-                    image: true,
-                },
-                with: {
-                    badges: {
-                        columns: {
-                            badge: true,
-                        },
-                    },
-                },
-            },
-            entries: {
-                with: {
-                    item: { with: catalogItemRelations },
-                    shapekeys: { columns: { name: true, value: true } },
-                },
+                columns: { username: true, name: true, image: true },
+                with: { badges: { columns: { badge: true } } },
             },
             images: {
                 limit: 1,
@@ -108,49 +72,61 @@ export default sessionEventHandler(async ({ event, session, db }) => {
                     height: true,
                 },
             },
-            coauthors: {
-                where: {
-                    user: {
-                        OR: [{ banned: { eq: false } }, { banned: { isNull: true } }],
-                    },
-                },
-                columns: {
-                    // note: true,
-                },
-                with: {
-                    user: {
-                        columns: {
-                            username: true,
-                            name: true,
-                            image: true,
-                        },
-                    },
-                },
-            },
         },
     })
 
-    const setupData = await Promise.all(
-        data.map(async (setup) => ({
-            ...setup,
-            images: await withSetupImageUrls(setup.images),
-            entries: setup.entries.map(projectSetupEntry),
-            failedItemsCount:
-                setup.entries.filter(
-                    (entry) =>
-                        entry.item.sources.find((source) => source.primary)?.availability !==
-                        'available',
-                ).length || undefined,
-            count: undefined,
+    const hasNext = rows.length > limit
+    const pageRows = hasNext ? rows.slice(0, limit) : rows
+    const setupIds = pageRows.map((s) => s.id)
+    const avatarBySetupId = new Map<
+        string,
+        { name: string; displayNameOverride: string | null; image: string | null }
+    >()
+
+    if (setupIds.length) {
+        const avatarRows = await db
+            .select({
+                setupId: setupEntries.setupId,
+                itemId: catalogItems.id,
+                displayNameOverride: catalogItems.displayNameOverride,
+                displayName: itemSources.displayName,
+                image: itemSources.image,
+            })
+            .from(setupEntries)
+            .innerJoin(catalogItems, eq(catalogItems.id, setupEntries.itemId))
+            .innerJoin(
+                itemSources,
+                and(
+                    eq(itemSources.itemId, catalogItems.id),
+                    eq(itemSources.primary, true),
+                    eq(itemSources.availability, 'available'),
+                ),
+            )
+            .where(
+                and(
+                    inArray(setupEntries.setupId, setupIds),
+                    sql`coalesce(${setupEntries.categoryOverride}, ${catalogItems.categoryOverride}, ${itemSources.mappedCategory}, 'other') = 'avatar'`,
+                ),
+            )
+            .orderBy(asc(setupEntries.position))
+        for (const r of avatarRows)
+            if (!avatarBySetupId.has(r.setupId))
+                avatarBySetupId.set(r.setupId, {
+                    name: r.displayNameOverride ?? r.displayName ?? r.itemId,
+                    displayNameOverride: r.displayNameOverride,
+                    image: r.image,
+                })
+    }
+
+    const storage = pageRows.some((s) => s.images.length) ? useServerFiles() : undefined
+    const data = await Promise.all(
+        pageRows.map(async (s) => ({
+            ...s,
+            images: s.images.length ? await withSetupImageUrls(s.images, storage) : [],
+            avatar: avatarBySetupId.get(s.id) ?? null,
         })),
     )
 
-    const result = {
-        data: setupData,
-        pagination: createPagination(data[0]?.count || 0, page, limit, offset),
-    }
-
     if (!bookmarked && !shouldShowPrivate) applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.setups])
-
-    return result
+    return { data, pagination: { page, limit, hasNext, hasPrev: page > 1 } }
 })

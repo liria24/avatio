@@ -9,8 +9,7 @@ import type {
 } from '@avatio/core/catalog'
 import { matchBoothCatalogUrl } from '@avatio/nuxt/runtime/catalog/references'
 
-import type { ProviderHttpClient, ResolvePublisherSource } from './http'
-import { isConfirmedWithdrawalStatus, withdrawalErrorKind } from './http'
+import { fetchProviderJson, type ProviderHttpClient, type ResolvePublisherSource } from './http'
 
 export interface BoothResponse {
     id: string | number
@@ -22,13 +21,7 @@ export interface BoothResponse {
     is_adult: boolean
     category: { id: number; name: string }
     images: { original: string }[]
-    shop: {
-        subdomain: string
-        name: string
-        thumbnail_url: string
-        url: string
-        verified: boolean
-    }
+    shop: { subdomain: string; name: string; thumbnail_url: string; url: string; verified: boolean }
     tags: { name: string; url: string }[]
     variations: { status: string }[]
 }
@@ -68,26 +61,12 @@ export class BoothCatalogProvider implements CatalogProvider {
         if (reference.providerKey !== this.key)
             return { status: 'transient_error', errorKind: 'provider-reference-mismatch' }
 
-        let response
-        try {
-            response = await this.options.http.get<BoothResponse>(
-                getBoothItemUrl(reference.externalId, this.options.proxyBaseUrl),
-            )
-        } catch {
-            return { status: 'transient_error', errorKind: 'provider-network-error' }
-        }
-
-        if (isConfirmedWithdrawalStatus(response.status))
-            return { status: 'withdrawn', errorKind: withdrawalErrorKind(response.status) }
-        if (!response.ok)
-            return {
-                status: 'transient_error',
-                errorKind: `provider-http-${response.status}`,
-            }
-
-        const item = response.data
-        if (!item)
-            return { status: 'transient_error', errorKind: 'provider-invalid-success-response' }
+        const fetched = await fetchProviderJson<BoothResponse>(
+            this.options.http,
+            getBoothItemUrl(reference.externalId, this.options.proxyBaseUrl),
+        )
+        if (!fetched.ok) return fetched.failure
+        const item = fetched.data
 
         const rawCategoryKey = String(item.category.id)
         const publisherSourceId = await this.options.resolvePublisherSource({

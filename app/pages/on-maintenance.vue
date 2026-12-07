@@ -1,7 +1,5 @@
 <script lang="ts" setup>
-definePageMeta({
-    layout: 'blank',
-})
+definePageMeta({ layout: 'blank' })
 </script>
 
 <template>

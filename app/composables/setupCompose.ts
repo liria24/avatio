@@ -5,16 +5,8 @@ import {
     type SetupComposeForm,
     type SetupDraftContent,
 } from '@avatio/core/setups'
-import { watch } from 'vue'
 
-import {
-    buildDraftImageMetadata,
-    buildSetupPublishPayload,
-    mapSetupToDraftContent,
-    normalizeDraftFormValues,
-} from '../utils/setupComposePayload'
-import { type ComposeUser, useSetupComposeMetadata } from './setupComposeMetadata'
-import { useSetupComposePoints } from './setupComposePoints'
+import type { ComposeUser } from './setupComposeMetadata'
 
 const createSetupCompose = () => {
     const route = useRoute()
@@ -28,10 +20,12 @@ const createSetupCompose = () => {
     const canUseItemPoints = computed(() => itemPointsAccess.value?.enabled === true)
     const { switchAccount: switchDeviceAccount } = useDeviceSessions()
     const requestFetch = useRequestFetch()
-    const publishing = ref(false)
-    const switchingAccount = ref(false)
-    const restoring = ref(false)
-    const loadFailed = ref(false)
+    const [publishing, switchingAccount, restoring, loadFailed] = [
+        ref(false),
+        ref(false),
+        ref(false),
+        ref(false),
+    ]
     const editingSetupId = ref<Setup['id'] | null>(null)
     const imageMetadata = shallowRef<Record<string, SetupImageMetadata>>({})
     const itemEntities = ref<Record<string, CatalogItemView>>({})
@@ -40,9 +34,10 @@ const createSetupCompose = () => {
     const itemScrollTop = ref(0)
     const publishIdempotencyKey = ref(crypto.randomUUID())
 
-    const updateRouterQuery = (updates: Record<string, string | undefined>) => {
+    const notifyError = (title: string, description?: string) =>
+        toast.add({ icon: 'mingcute:close-line', title, description, color: 'error' })
+    const updateRouterQuery = (updates: Record<string, string | undefined>) =>
         void router.replace({ query: { ...route.query, ...updates } })
-    }
     const draftController = useSetupDraftController(
         (id) => updateRouterQuery({ draftId: id ?? undefined }),
         canUseItemPoints,
@@ -56,81 +51,50 @@ const createSetupCompose = () => {
         )
     })
 
-    const setItems = (items: SetupComposeForm['items']) => form.setFieldValue('items', items)
-    const {
-        entries,
-        totalItemsCount,
-        addItem,
-        updateItem,
-        removeItem: removeEntry,
-        changeItemCategory,
-        addShapekey,
-        removeShapekey,
-        reorderCategory,
-    } = useSetupComposeEntries(
+    const entriesCtx = useSetupComposeEntries(
         computed(() => values.value.items),
-        setItems,
+        (items: SetupComposeForm['items']) => form.setFieldValue('items', items),
         itemEntities,
     )
-    const itemSearch = useCatalogItemSearch(addItem, {
+    const itemSearch = useCatalogItemSearch(entriesCtx.addItem, {
         searchTerm: itemSearchTerm,
         selectedIds: () => values.value.items.map(({ itemId }) => itemId),
-        atLimit: () => totalItemsCount.value >= MAX_ITEMS_PER_SETUP,
+        atLimit: () => entriesCtx.totalItemsCount.value >= MAX_ITEMS_PER_SETUP,
     })
     const {
-        getImageId,
         getSelectedImageMetadata,
-        uploads,
-        imageUploading,
-        processImages,
-        cancelUpload,
         cancelAllUploads,
-        retryUpload,
         removeImage: removeSelectedImage,
-        reorderImages,
+        ...imagesCtx
     } = useSetupComposeImages(
         computed(() => values.value.images),
         (images) => form.setFieldValue('images', images),
         imageMetadata,
     )
-    const {
-        pointEditor,
-        closeImagePoints,
-        openImagePoints,
-        updateImagePoints,
-        removeEntryPoints,
-        removeImagePoints,
-    } = useSetupComposePoints({
+    const { removeEntryPoints, removeImagePoints, ...pointsCtx } = useSetupComposePoints({
         images: computed(() => values.value.images),
         points: computed(() => values.value.points),
         setPoints: (points) => form.setFieldValue('points', points),
         imageMetadata,
-        getImageId,
+        getImageId: imagesCtx.getImageId,
         isBusy: () => restoring.value || switchingAccount.value || !canUseItemPoints.value,
     })
-    const {
-        coauthors,
-        addTag,
-        removeTag,
-        addCoauthor,
-        removeCoauthor,
-        setCoauthors,
-        updateCoauthorNote,
-    } = useSetupComposeMetadata({
+    const metadataCtx = useSetupComposeMetadata({
         values,
         userEntities,
         setTags: (tags) => form.setFieldValue('tags', tags),
         setCoauthors: (next) => form.setFieldValue('coauthors', next),
     })
+
     const resetEditorInteractions = () => {
-        closeImagePoints()
+        pointsCtx.closeImagePoints()
         itemSearch.reset()
     }
     watch(() => user.value?.id, resetEditorInteractions, { flush: 'sync' })
 
     const removeItem = (category: ItemCategory, entryId: string) => {
         removeEntryPoints(entryId)
-        removeEntry(category, entryId)
+        entriesCtx.removeItem(category, entryId)
     }
     const removeImage = (index: number) => {
         removeImagePoints(values.value.images[index])
@@ -145,6 +109,11 @@ const createSetupCompose = () => {
               : draftController.state.status,
     }))
     const changed = computed(() => !isEmptySetupComposeForm(values.value))
+    const currentDraftContent = () =>
+        setupDraftContentSchema.parse({
+            ...values.value,
+            imageMetadata: getSelectedImageMetadata(),
+        })
 
     const resetFormOnce = async (content: SetupDraftContent) => {
         resetEditorInteractions()
@@ -156,44 +125,36 @@ const createSetupCompose = () => {
     }
 
     const hydrateDraftReferences = async (content: SetupDraftContent) => {
+        const safe = <T>(promise: Promise<T>, label: string, id: string) =>
+            promise.catch((error) => {
+                console.error(`Failed to hydrate draft ${label}:`, id, error)
+                return null
+            })
         const [items, users] = await Promise.all([
             Promise.all(
-                content.items.map(async ({ itemId }) => {
-                    try {
-                        return await requestFetch<CatalogItemView>('/api/items/resolve', {
+                content.items.map(({ itemId }) =>
+                    safe(
+                        requestFetch<CatalogItemView>('/api/items/resolve', {
                             method: 'POST',
                             body: { reference: itemId },
-                        })
-                    } catch (error) {
-                        console.error('Failed to hydrate draft item:', itemId, error)
-                        return null
-                    }
-                }),
+                        }),
+                        'item',
+                        itemId,
+                    ),
+                ),
             ),
             Promise.all(
-                content.coauthors.map(async ({ userId, username }) => {
-                    try {
-                        return await requestFetch<ComposeUser>(`/api/users/${username}`)
-                    } catch (error) {
-                        console.error('Failed to hydrate draft coauthor:', userId, error)
-                        return null
-                    }
-                }),
+                content.coauthors.map(({ userId, username }) =>
+                    safe(requestFetch<ComposeUser>(`/api/users/${username}`), 'coauthor', userId),
+                ),
             ),
         ])
         draftController.requireOwner()
-        itemEntities.value = Object.fromEntries(
-            items.flatMap((item) => (item ? [[item.id, item]] : [])),
-        )
-        userEntities.value = Object.fromEntries(
-            users.flatMap((user) => (user ? [[user.id, user]] : [])),
-        )
+        itemEntities.value = Object.fromEntries(items.flatMap((i) => (i ? [[i.id, i]] : [])))
+        userEntities.value = Object.fromEntries(users.flatMap((u) => (u ? [[u.id, u]] : [])))
         await resetFormOnce({
             ...content,
-            items: content.items.map((entry, index) => ({
-                ...entry,
-                itemId: items[index]?.id ?? entry.itemId,
-            })),
+            items: content.items.map((e, i) => ({ ...e, itemId: items[i]?.id ?? e.itemId })),
         })
     }
 
@@ -205,30 +166,16 @@ const createSetupCompose = () => {
         try {
             await draftController.flush()
             const draftData = await draftController.load(id)
-
             await hydrateDraftReferences(draftData.content)
             editingSetupId.value = draftData.setupId ?? null
             await draftController.switchSession(draftData.id, draftData.revision)
             if (draftData.recoveredLocally)
-                draftController.schedule(
-                    setupDraftContentSchema.parse({
-                        ...values.value,
-                        imageMetadata: getSelectedImageMetadata(),
-                    }),
-                    editingSetupId.value,
-                )
-            updateRouterQuery({
-                draftId: draftData.id,
-                edit: draftData.setupId ?? undefined,
-            })
+                draftController.schedule(currentDraftContent(), editingSetupId.value)
+            updateRouterQuery({ draftId: draftData.id, edit: draftData.setupId ?? undefined })
         } catch (error) {
             loadFailed.value = true
             console.error('Failed to load draft:', error)
-            toast.add({
-                icon: 'mingcute:close-line',
-                title: t('setup.compose.draftLoadFailed'),
-                color: 'error',
-            })
+            notifyError(t('setup.compose.draftLoadFailed'))
             updateRouterQuery({ draftId: undefined })
         } finally {
             restoring.value = false
@@ -239,21 +186,19 @@ const createSetupCompose = () => {
         resetEditorInteractions()
         const setup = await requestFetch<Setup>(`/api/me/setups/${setupId}`)
         draftController.requireOwner()
-        const content = mapSetupToDraftContent(setup)
         itemEntities.value = Object.fromEntries(
             setup.entries.map(({ catalogItem }) => [catalogItem.id, catalogItem]),
         )
         userEntities.value = Object.fromEntries(
             (setup.coauthors ?? []).map(({ user }) => [user.id, user]),
         )
-        await resetFormOnce(content)
+        await resetFormOnce(mapSetupToDraftContent(setup))
         editingSetupId.value = setup.id
     }
 
     const initialize = async (args: { draftId?: string; edit?: Setup['id'] }) => {
         if (args.draftId) return loadDraft(args.draftId)
         if (!args.edit) return
-
         try {
             const drafts = await requestFetch<SetupDraftSummary[]>('/api/setup-drafts', {
                 query: { setupId: args.edit },
@@ -270,12 +215,7 @@ const createSetupCompose = () => {
             await loadSetup(args.edit)
         } catch (error) {
             console.error('Failed to initialize setup editor:', error)
-            toast.add({
-                icon: 'mingcute:close-line',
-                title: t('setup.compose.editModeFailed'),
-                description: t('setup.compose.setupNotFound'),
-                color: 'error',
-            })
+            notifyError(t('setup.compose.editModeFailed'), t('setup.compose.setupNotFound'))
         }
     }
 
@@ -295,7 +235,7 @@ const createSetupCompose = () => {
     }
 
     const publish = async (): Promise<Setup['id'] | undefined> => {
-        if (publishing.value || imageUploading.value) return
+        if (publishing.value || imagesCtx.imageUploading.value) return
         publishing.value = true
         try {
             await draftController.flush()
@@ -306,29 +246,24 @@ const createSetupCompose = () => {
                 canUseItemPoints.value,
             )
             if (!setupsInsertSchema.safeParse(body).success) throw new Error('Validation failed')
-
-            const response = await requestFetch<Setup>(
-                editingSetupId.value ? `/api/setups/${editingSetupId.value}` : '/api/setups',
-                {
-                    method: editingSetupId.value ? 'PUT' : 'POST',
-                    headers: editingSetupId.value
-                        ? undefined
-                        : { 'Idempotency-Key': publishIdempotencyKey.value },
-                    body,
-                },
-            )
+            const id = editingSetupId.value
+            const response = await requestFetch<Setup>(id ? `/api/setups/${id}` : '/api/setups', {
+                method: id ? 'PUT' : 'POST',
+                headers: id ? undefined : { 'Idempotency-Key': publishIdempotencyKey.value },
+                body,
+            })
             await draftController.discard()
             await clearForm()
             return response.id
         } catch (error) {
             console.error('Failed to publish setup:', error)
-            toast.add({
-                icon: 'mingcute:close-line',
-                title: editingSetupId.value
-                    ? t('setup.compose.updateFailed')
-                    : t('setup.compose.publishFailed'),
-                color: 'error',
-            })
+            notifyError(
+                t(
+                    editingSetupId.value
+                        ? 'setup.compose.updateFailed'
+                        : 'setup.compose.publishFailed',
+                ),
+            )
         } finally {
             publishing.value = false
         }
@@ -338,31 +273,19 @@ const createSetupCompose = () => {
         if (
             switchingAccount.value ||
             publishing.value ||
-            imageUploading.value ||
+            imagesCtx.imageUploading.value ||
             editingSetupId.value ||
             target.user.id === user.value?.id
         )
             return
-
         switchingAccount.value = true
         resetEditorInteractions()
         try {
-            if (!changed.value) {
-                await switchDeviceAccount(target)
-                return
-            }
-
-            draftController.schedule(
-                setupDraftContentSchema.parse({
-                    ...values.value,
-                    imageMetadata: getSelectedImageMetadata(),
-                }),
-                null,
-            )
+            if (!changed.value) return await switchDeviceAccount(target)
+            draftController.schedule(currentDraftContent(), null)
             await draftController.flush()
             if (!['saved', 'restored'].includes(draftController.state.status))
                 throw new Error('Draft must be saved before switching accounts.')
-
             await requestFetch(`/api/setup-drafts/${draftController.state.id}/transfer`, {
                 method: 'POST',
                 body: {
@@ -375,11 +298,7 @@ const createSetupCompose = () => {
         } catch {
             switchingAccount.value = false
             console.error('Failed to switch setup posting account.')
-            toast.add({
-                icon: 'mingcute:close-line',
-                title: t('setup.compose.switchAccountFailed'),
-                color: 'error',
-            })
+            notifyError(t('setup.compose.switchAccountFailed'))
         }
     }
 
@@ -403,10 +322,12 @@ const createSetupCompose = () => {
     }
 
     return {
+        ...entriesCtx,
+        ...imagesCtx,
+        ...pointsCtx,
+        ...metadataCtx,
         form,
         values,
-        entries,
-        coauthors,
         initialize,
         publish,
         reset,
@@ -417,33 +338,9 @@ const createSetupCompose = () => {
         switchPostingAccount,
         draft,
         loadDraft,
-        addTag,
-        removeTag,
-        addCoauthor,
-        removeCoauthor,
-        setCoauthors,
-        updateCoauthorNote,
-        imageUploading,
-        uploads,
-        processImages,
-        cancelUpload,
-        retryUpload,
         removeImage,
-        reorderImages,
-        getImageId,
-        pointEditor,
-        canUseItemPoints,
-        closeImagePoints,
-        updateImagePoints,
-        openImagePoints,
-        totalItemsCount,
-        addItem,
-        updateItem,
         removeItem,
-        changeItemCategory,
-        addShapekey,
-        removeShapekey,
-        reorderCategory,
+        canUseItemPoints,
         itemSearchTerm,
         itemSearch,
         itemScrollTop,

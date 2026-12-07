@@ -8,20 +8,17 @@ interface RateLimitBinding {
     limit(options: { key: string }): Promise<{ success: boolean }>
 }
 
-interface RateLimitOptions {
+const isRateLimitBinding = (b: unknown): b is RateLimitBinding =>
+    typeof b === 'object' && b !== null && 'limit' in b && typeof b.limit === 'function'
+
+export const enforceRateLimit = async ({
+    binding,
+    key,
+}: {
     binding: RateLimitBindingName
     key: string
-}
-
-const isRateLimitBinding = (binding: unknown): binding is RateLimitBinding =>
-    typeof binding === 'object' &&
-    binding !== null &&
-    'limit' in binding &&
-    typeof binding.limit === 'function'
-
-export const enforceRateLimit = async ({ binding, key }: RateLimitOptions) => {
+}) => {
     const limiter = getRuntimeEnv()[binding]
-
     if (!isRateLimitBinding(limiter)) {
         if (getRuntimeEnvString('STAGE') === 'production')
             throw serverError.internalServerError({
@@ -30,12 +27,9 @@ export const enforceRateLimit = async ({ binding, key }: RateLimitOptions) => {
                     message: `Cloudflare Rate Limit binding ${binding} is unavailable.`,
                 },
             })
-
         return
     }
-
-    const { success } = await limiter.limit({ key })
-    if (!success)
+    if (!(await limiter.limit({ key })).success)
         throw serverError.tooManyRequests({
             responseMessage: 'Too many requests. Please try again later.',
         })

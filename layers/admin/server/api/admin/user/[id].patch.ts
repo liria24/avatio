@@ -1,95 +1,74 @@
 import { z } from 'zod'
 
-const params = z.object({
-    id: z.string(),
-})
+const params = z.object({ id: z.string() })
+const roleEnum = z.enum(['admin', 'user'])
+const boolOpt = z.union([z.boolean(), z.stringbool()]).nullable().optional()
 const bodySchema = z.object({
     role: z
-        .union([z.enum(['admin', 'user']), z.array(z.enum(['admin', 'user']))])
+        .union([roleEnum, z.array(roleEnum)])
         .nullable()
         .optional(),
-    revokeUserSessions: z.union([z.boolean(), z.stringbool()]).nullable().optional(),
-    ban: z.union([z.boolean(), z.stringbool()]).nullable().optional(),
+    revokeUserSessions: boolOpt,
+    ban: boolOpt,
     banReason: z.string().optional(),
     banExpiresIn: z.number().optional(),
 })
 
-export default promiseEventHandler(async ({ db, event }) => {
-    await requireAdminSession(event)
-    const { id: userId } = await validateParams(params)
-    const body = await validateBody(bodySchema)
+export default adminEventHandler(async ({ db, event }) => {
+    const [{ id: userId }, body] = await Promise.all([
+        validateParams(params),
+        validateBody(bodySchema),
+    ])
     const { headers } = event
+    const auth = serverAuth(event).api
     const currentUser = await db.query.users.findFirst({
         where: { id: { eq: userId } },
         columns: { role: true, banned: true },
     })
     if (!currentUser) throw serverError.notFound()
-    const getRevision = async () =>
-        (
-            await db.query.users.findFirst({
-                where: { id: { eq: userId } },
-                columns: { updatedAt: true },
-            })
-        )?.updatedAt.getTime() ?? 0
 
-    if (body.revokeUserSessions)
-        await serverAuth(event).api.revokeUserSessions({
-            headers,
-            body: { userId },
+    const notify = async (
+        type: 'user_role_changed' | 'user_banned' | 'user_unbanned',
+        key: string,
+        payload: { content?: string; banExpiresIn?: number } = {},
+    ) => {
+        const rev =
+            (
+                await db.query.users.findFirst({
+                    where: { id: { eq: userId } },
+                    columns: { updatedAt: true },
+                })
+            )?.updatedAt.getTime() ?? 0
+        await createNotification(db, {
+            userId,
+            type,
+            dedupeKey: `admin:${userId}:${key}:${rev}`,
+            payload,
+            actionUrl: `/@${userId}`,
         })
-
-    if (body.role !== undefined && body.role !== null) {
-        const role = Array.isArray(body.role) ? body.role.join(',') : body.role
-        if (currentUser.role !== role) {
-            await serverAuth(event).api.setRole({
-                headers,
-                body: { userId, role: body.role },
-            })
-            await createNotification(db, {
-                userId,
-                type: 'user_role_changed',
-                dedupeKey: `admin:${userId}:role:${role}:${await getRevision()}`,
-                payload: { content: role },
-                actionUrl: `/@${userId}`,
-            })
-        }
     }
 
-    if (body.ban !== undefined && body.ban !== null)
+    if (body.revokeUserSessions) await auth.revokeUserSessions({ headers, body: { userId } })
+    if (body.role != null) {
+        const role = Array.isArray(body.role) ? body.role.join(',') : body.role
+        if (currentUser.role !== role) {
+            await auth.setRole({ headers, body: { userId, role: body.role } })
+            await notify('user_role_changed', `role:${role}`, { content: role })
+        }
+    }
+    if (body.ban != null) {
         if (body.ban && !currentUser.banned) {
-            await serverAuth(event).api.banUser({
+            await auth.banUser({
                 headers,
-                body: {
-                    userId,
-                    banReason: body.banReason,
-                    banExpiresIn: body.banExpiresIn,
-                },
+                body: { userId, banReason: body.banReason, banExpiresIn: body.banExpiresIn },
             })
-            await createNotification(db, {
-                userId,
-                type: 'user_banned',
-                dedupeKey: `admin:${userId}:banned:${await getRevision()}`,
-                payload: {
-                    content: body.banReason || undefined,
-                    banExpiresIn: body.banExpiresIn,
-                },
-                actionUrl: `/@${userId}`,
+            await notify('user_banned', 'banned', {
+                content: body.banReason || undefined,
+                banExpiresIn: body.banExpiresIn,
             })
         } else if (!body.ban && currentUser.banned) {
-            await serverAuth(event).api.unbanUser({
-                headers,
-                body: {
-                    userId,
-                },
-            })
-            await createNotification(db, {
-                userId,
-                type: 'user_unbanned',
-                dedupeKey: `admin:${userId}:unbanned:${await getRevision()}`,
-                payload: {},
-                actionUrl: `/@${userId}`,
-            })
+            await auth.unbanUser({ headers, body: { userId } })
+            await notify('user_unbanned', 'unbanned')
         }
-
-    return
+    }
 })

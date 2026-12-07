@@ -10,10 +10,4 @@ export const useSetupTags = <
     DefaultT = undefined,
 >(
     options?: UseFetchOptions<SetupTagsRes, DataT, PickKeys, DefaultT, '/api/setups/tags', 'get'>,
-) =>
-    useFetch('/api/setups/tags', {
-        dedupe: 'defer',
-        lazy: false,
-        immediate: true,
-        ...options,
-    })
+) => useFetch('/api/setups/tags', { dedupe: 'defer', lazy: false, immediate: true, ...options })

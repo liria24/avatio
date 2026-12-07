@@ -13,7 +13,7 @@ describe('resolveEffectiveCategory', () => {
             },
             'accessory',
         ],
-    ])('resolves %o as %s', (input, expected) => {
-        expect(resolveEffectiveCategory(input)).toBe(expected)
-    })
+    ])('resolves %o as %s', (input, expected) =>
+        expect(resolveEffectiveCategory(input)).toBe(expected),
+    )
 })

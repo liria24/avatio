@@ -1,22 +1,18 @@
 <script lang="ts" setup>
-interface Props {
+const props = defineProps<{
     userId: string
     username: string
     name: string
     image?: string | null
     onSuccess?: () => void
-}
-const props = defineProps<Props>()
-
+}>()
 const emit = defineEmits(['close'])
-
 const { banUserWithReason } = useAdmin()
-
 const banReasonInput = ref('')
 const banExpiresInInput = ref(0)
 
-const banUser = async () => {
-    await banUserWithReason({
+const banUser = () =>
+    banUserWithReason({
         userId: props.userId,
         banReason: banReasonInput.value,
         banExpiresIn: banExpiresInInput.value || undefined,
@@ -27,7 +23,6 @@ const banUser = async () => {
             banExpiresInInput.value = 0
         },
     })
-}
 </script>
 
 <template>
@@ -37,12 +32,8 @@ const banUser = async () => {
                 <UUser
                     :name="props.name"
                     :description="`@${props.username}`"
-                    :avatar="{
-                        src: props.image || undefined,
-                        icon: 'mingcute:user-3-fill',
-                    }"
+                    :avatar="{ src: props.image || undefined, icon: 'mingcute:user-3-fill' }"
                 />
-
                 <UFormField :label="$t('admin.modal.banUser.reason')">
                     <UTextarea
                         v-model="banReasonInput"
@@ -60,7 +51,6 @@ const banUser = async () => {
                 </UFormField>
             </div>
         </template>
-
         <template #footer>
             <div class="flex w-full justify-end">
                 <UButton

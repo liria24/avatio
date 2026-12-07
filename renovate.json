@@ -14,12 +14,8 @@
     "rebaseWhen": "behind-base-branch",
     "updateNotScheduled": true,
     "ignoreScripts": true,
-    "constraints": {
-        "bun": "1.4.5"
-    },
-    "lockFileMaintenance": {
-        "enabled": false
-    },
+    "constraints": { "bun": "1.4.5" },
+    "lockFileMaintenance": { "enabled": false },
     "vulnerabilityAlerts": {
         "enabled": true,
         "schedule": [],
@@ -79,7 +75,13 @@
         },
         {
             "description": "Keep Nuxt framework packages together",
-            "matchPackageNames": ["nuxt", "@nuxt/kit", "@nuxt/schema", "@nuxt/vite-builder"],
+            "matchPackageNames": [
+                "nuxt",
+                "@nuxt/kit",
+                "@nuxt/schema",
+                "@nuxt/vite-builder",
+                "@nuxt/nitro-v3-server"
+            ],
             "groupName": "Nuxt framework"
         },
         {
@@ -112,6 +114,21 @@
             "description": "Keep Comark integrations together",
             "matchPackageNames": ["comark", "comark-content", "/^@comark\\//"],
             "groupName": "Comark"
+        },
+        {
+            "description": "Keep UI SDK packages together on the beta prerelease series",
+            "matchPackageNames": ["/^@ui-sdk\\//"],
+            "groupName": "UI SDK",
+            "allowedVersions": "/^0\\.1\\.\\d+-beta(?:[.\\d-]|$)/",
+            "dependencyDashboardApproval": true,
+            "matchCurrentVersion": "/-/"
+        },
+        {
+            "description": "Preserve Nitro v3 RC prerelease series",
+            "matchDepNames": ["nitro"],
+            "allowedVersions": "/^3\\.0\\.\\d+-rc(?:[.\\d-]|$)/",
+            "dependencyDashboardApproval": true,
+            "matchCurrentVersion": "/-/"
         },
         {
             "description": "Preserve the existing prerelease series",
@@ -156,24 +173,9 @@
             "matchCurrentVersion": "/-/"
         },
         {
-            "description": "vue-tsc 3.3.13-3.3.14 lose v-for and slot bindings with Vue 3.6 RC; recheck after upstream correction",
-            "matchPackageNames": ["vue-tsc"],
-            "allowedVersions": "3.3.11"
-        },
-        {
-            "description": "vue-tsc 3.3.11 cannot load TypeScript 7 lib/tsc; remain on the supported compiler until that integration works",
+            "description": "vue-tsc cannot load TypeScript 7 compiler entry; remain on TypeScript 6 until upstream support lands",
             "matchPackageNames": ["typescript"],
             "allowedVersions": "<7"
-        },
-        {
-            "description": "@nuxt/schema 4.6.4 resolves unset devServer.host to {} under untyped 2.0.0, crashing @nuxt/cli dev server",
-            "matchPackageNames": ["nuxt", "@nuxt/kit", "@nuxt/schema"],
-            "allowedVersions": "4.6.3"
-        },
-        {
-            "description": "@vite-pwa/nuxt 2.0.2 deprecates workbox for generateSW and fails strict **/_payload.json precache glob matching in SSR builds",
-            "matchPackageNames": ["@vite-pwa/nuxt"],
-            "allowedVersions": "1.1.1"
         }
     ]
 }

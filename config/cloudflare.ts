@@ -6,9 +6,7 @@ export const getCloudflareConfig = (stage: string) =>
     ({ development, production })[parseAvatioStage(stage)]
 
 export const getNitroCloudflareConfig = (stage: string) => {
-    const { assets, $schema, main, ...rest } = getCloudflareConfig(stage)
-    void $schema
-    void main
+    const { assets, $schema: _schema, main: _main, ...rest } = getCloudflareConfig(stage)
     return {
         ...rest,
         assets: {

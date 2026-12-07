@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
-interface Props {
+
+defineProps<{
     actions: DropdownMenuItem[][]
     id: number
     isResolved: boolean
     createdAt: string | Date
     reporter: Pick<User, 'name' | 'image' | 'username'>
-}
-
-defineProps<Props>()
-const emit = defineEmits<{
-    resolve: [id: number, isResolved: boolean]
 }>()
-
+const emit = defineEmits<{ resolve: [id: number, isResolved: boolean] }>()
 const { locale } = useI18n()
 </script>
 
@@ -47,7 +43,6 @@ const { locale } = useI18n()
                     size="sm"
                 />
             </ULink>
-
             <UDropdownMenu :items="actions">
                 <UButton
                     :aria-label="$t('admin.reports.actions.label')"
@@ -57,7 +52,6 @@ const { locale } = useI18n()
                     size="sm"
                 />
             </UDropdownMenu>
-
             <UButton
                 loading-auto
                 :icon="isResolved ? 'mingcute:close-line' : 'mingcute:check-line'"

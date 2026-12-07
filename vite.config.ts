@@ -1,38 +1,32 @@
 import { defineConfig } from 'vite-plus'
 
+const restrictImports = (files: string[], group: string[], message: string) => ({
+    files,
+    rules: {
+        'no-restricted-imports': ['error', { patterns: [{ group, message }] }] as [
+            'error',
+            { patterns: { group: string[]; message: string }[] },
+        ],
+    },
+})
+
 export default defineConfig({
     fmt: {
         tabWidth: 4,
         semi: false,
         singleQuote: true,
         printWidth: 100,
-        sortTailwindcss: {
-            functions: ['cn'],
-        },
+        sortTailwindcss: { functions: ['cn'] },
         sortImports: {},
         sortPackageJson: {},
-        overrides: [
-            {
-                files: ['**/*.yml', '**/*.yaml', '**/*.md'],
-                options: { tabWidth: 2 },
-            },
-        ],
+        overrides: [{ files: ['**/*.yml', '**/*.yaml', '**/*.md'], options: { tabWidth: 2 } }],
     },
     lint: {
         plugins: ['import'],
         jsPlugins: [{ name: 'vite-plus', specifier: 'vite-plus/oxlint-plugin' }],
-        categories: {
-            correctness: 'error',
-        },
-        options: {
-            typeAware: true,
-        },
-        env: {
-            builtin: true,
-            browser: true,
-            es2024: true,
-            node: true,
-        },
+        categories: { correctness: 'error' },
+        options: { typeAware: true },
+        env: { builtin: true, browser: true, es2024: true, node: true },
         ignorePatterns: [
             '**/.output',
             '**/.data',
@@ -55,61 +49,6 @@ export default defineConfig({
             '**/public',
         ],
         rules: {
-            'constructor-super': 'error',
-            'for-direction': 'error',
-            'no-async-promise-executor': 'error',
-            'no-case-declarations': 'error',
-            'no-class-assign': 'error',
-            'no-compare-neg-zero': 'error',
-            'no-cond-assign': 'error',
-            'no-const-assign': 'error',
-            'no-constant-binary-expression': 'error',
-            'no-constant-condition': 'error',
-            'no-control-regex': 'error',
-            'no-debugger': 'error',
-            'no-delete-var': 'error',
-            'no-dupe-class-members': 'error',
-            'no-dupe-else-if': 'error',
-            'no-dupe-keys': 'error',
-            'no-duplicate-case': 'error',
-            'no-empty': 'error',
-            'no-empty-character-class': 'error',
-            'no-empty-pattern': 'error',
-            'no-empty-static-block': 'error',
-            'no-ex-assign': 'error',
-            'no-extra-boolean-cast': 'error',
-            'no-fallthrough': 'error',
-            'no-func-assign': 'error',
-            'no-global-assign': 'error',
-            'no-import-assign': 'error',
-            'no-invalid-regexp': 'error',
-            'no-irregular-whitespace': 'error',
-            'no-loss-of-precision': 'error',
-            'no-new-native-nonconstructor': 'error',
-            'no-nonoctal-decimal-escape': 'error',
-            'no-obj-calls': 'error',
-            'no-prototype-builtins': 'error',
-            'no-redeclare': 'error',
-            'no-regex-spaces': 'error',
-            'no-self-assign': 'error',
-            'no-setter-return': 'error',
-            'no-shadow-restricted-names': 'error',
-            'no-sparse-arrays': 'error',
-            'no-this-before-super': 'error',
-            'no-unexpected-multiline': 'error',
-            'no-unsafe-finally': 'error',
-            'no-unsafe-negation': 'error',
-            'no-unsafe-optional-chaining': 'error',
-            'no-unused-labels': 'error',
-            'no-unused-private-class-members': 'error',
-            'no-unused-vars': 'error',
-            'no-useless-backreference': 'error',
-            'no-useless-catch': 'error',
-            'no-useless-escape': 'error',
-            'no-with': 'error',
-            'require-yield': 'error',
-            'use-isnan': 'error',
-            'valid-typeof': 'error',
             'import/first': 'error',
             'import/no-duplicates': 'error',
             'import/no-mutable-exports': 'error',
@@ -119,42 +58,14 @@ export default defineConfig({
         overrides: [
             {
                 files: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts', '**/*.vue'],
+                plugins: ['typescript'],
                 rules: {
-                    'constructor-super': 'off',
-                    'no-class-assign': 'off',
-                    'no-const-assign': 'off',
-                    'no-dupe-class-members': 'off',
-                    'no-dupe-keys': 'off',
-                    'no-func-assign': 'off',
-                    'no-import-assign': 'off',
-                    'no-new-native-nonconstructor': 'off',
-                    'no-obj-calls': 'off',
-                    'no-redeclare': 'off',
-                    'no-setter-return': 'off',
-                    'no-this-before-super': 'off',
-                    'no-unsafe-negation': 'off',
                     'no-var': 'error',
-                    'no-with': 'off',
                     'prefer-rest-params': 'error',
                     'prefer-spread': 'error',
-                    '@typescript-eslint/ban-ts-comment': [
-                        'error',
-                        { minimumDescriptionLength: 10 },
-                    ],
                     'no-array-constructor': 'error',
-                    '@typescript-eslint/no-duplicate-enum-values': 'error',
-                    '@typescript-eslint/no-empty-object-type': 'error',
-                    '@typescript-eslint/no-explicit-any': 'error',
-                    '@typescript-eslint/no-extra-non-null-assertion': 'error',
-                    '@typescript-eslint/no-misused-new': 'error',
-                    '@typescript-eslint/no-namespace': 'error',
-                    '@typescript-eslint/no-non-null-asserted-optional-chain': 'error',
-                    '@typescript-eslint/no-require-imports': 'error',
-                    '@typescript-eslint/no-this-alias': 'error',
-                    '@typescript-eslint/no-unnecessary-type-constraint': 'error',
-                    '@typescript-eslint/no-unsafe-declaration-merging': 'error',
-                    '@typescript-eslint/no-unsafe-function-type': 'error',
                     'no-unused-expressions': 'error',
+                    'no-useless-constructor': 'error',
                     'no-unused-vars': [
                         'error',
                         {
@@ -165,30 +76,27 @@ export default defineConfig({
                             varsIgnorePattern: '^_',
                         },
                     ],
-                    '@typescript-eslint/no-wrapper-object-types': 'error',
-                    '@typescript-eslint/prefer-as-const': 'error',
-                    '@typescript-eslint/prefer-namespace-keyword': 'error',
-                    '@typescript-eslint/triple-slash-reference': 'error',
+                    '@typescript-eslint/ban-ts-comment': [
+                        'error',
+                        { minimumDescriptionLength: 10 },
+                    ],
+                    '@typescript-eslint/no-explicit-any': 'error',
+                    '@typescript-eslint/no-empty-object-type': 'error',
+                    '@typescript-eslint/no-namespace': 'error',
+                    '@typescript-eslint/no-require-imports': 'error',
                     '@typescript-eslint/no-dynamic-delete': 'error',
                     '@typescript-eslint/no-extraneous-class': 'error',
-                    '@typescript-eslint/no-non-null-asserted-nullish-coalescing': 'error',
                     '@typescript-eslint/no-non-null-assertion': 'off',
-                    'no-useless-constructor': 'error',
-                    '@typescript-eslint/prefer-literal-enum-member': 'error',
-                    'valid-typeof': 'off',
                     '@typescript-eslint/consistent-type-imports': [
                         'error',
-                        {
-                            disallowTypeAnnotations: false,
-                            prefer: 'type-imports',
-                        },
+                        { disallowTypeAnnotations: false, prefer: 'type-imports' },
                     ],
                     '@typescript-eslint/no-import-type-side-effects': 'error',
                 },
-                plugins: ['typescript'],
             },
             {
                 files: ['**/*.vue'],
+                plugins: ['vue'],
                 rules: {
                     'vue/no-arrow-functions-in-watch': 'error',
                     'vue/no-deprecated-destroyed-lifecycle': 'error',
@@ -200,7 +108,6 @@ export default defineConfig({
                     'vue/no-multiple-slot-args': 'warn',
                     'vue/no-required-prop-with-default': 'warn',
                 },
-                plugins: ['vue'],
             },
             {
                 files: [
@@ -221,224 +128,85 @@ export default defineConfig({
                     ],
                 },
             },
-            {
-                files: ['server/utils/runtimeEnv.ts'],
-                rules: {
-                    'no-restricted-properties': 'off',
-                },
-            },
-            {
-                files: ['packages/core/src/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: [
-                                        'nuxt',
-                                        'nuxt/*',
-                                        'nitro',
-                                        'nitro/*',
-                                        'h3',
-                                        'h3/*',
-                                        'drizzle-orm',
-                                        'drizzle-orm/*',
-                                        'better-auth',
-                                        'better-auth/*',
-                                        '@better-auth/*',
-                                        '@cloudflare/*',
-                                        'workers-ai-provider',
-                                        'workers-ai-provider/*',
-                                    ],
-                                    message:
-                                        '@avatio/core must stay framework and infrastructure independent.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['packages/nuxt/src/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: ['@avatio/cloudflare', '@avatio/cloudflare/*'],
-                                    message: '@avatio/nuxt must not depend on @avatio/cloudflare.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['shared/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: [
-                                        'drizzle-orm',
-                                        'drizzle-orm/*',
-                                        '**/database/schema',
-                                        '**/database/tables/*',
-                                    ],
-                                    message:
-                                        'Shared HTTP contracts must not depend on database schema types.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['packages/cloudflare/src/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: [
-                                        'nuxt',
-                                        'nuxt/*',
-                                        'h3',
-                                        'h3/*',
-                                        '@avatio/nuxt',
-                                        '@avatio/nuxt/*',
-                                    ],
-                                    message:
-                                        '@avatio/cloudflare must not depend on Nuxt, H3, or @avatio/nuxt.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['server/utils/catalog/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: [
-                                        '**/server/utils/setups',
-                                        '**/server/utils/setups/**',
-                                        '../setups/**',
-                                        '**/layers/admin',
-                                        '**/layers/admin/**',
-                                    ],
-                                    message:
-                                        'Catalog server modules must not depend on setups or admin modules.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['server/utils/setups/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: ['**/layers/admin', '**/layers/admin/**'],
-                                    message:
-                                        'Setup server modules must not depend on admin modules.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['server/utils/email/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: [
-                                        '**/layers/admin',
-                                        '**/layers/admin/**',
-                                        '**/server/utils/catalog/**',
-                                        '**/server/utils/setups/**',
-                                        '../catalog/**',
-                                        '../setups/**',
-                                    ],
-                                    message: 'Email server modules must stay domain-independent.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['server/utils/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: [
-                                        './catalog/**',
-                                        './setups/**',
-                                        '**/layers/admin',
-                                        '**/layers/admin/**',
-                                    ],
-                                    message:
-                                        'Shared server primitives must not depend on feature modules.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['app/**/*.ts', 'app/**/*.vue'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: ['**/layers/admin', '**/layers/admin/**'],
-                                    message:
-                                        'Main app files must not directly import from layers/admin.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                files: ['server/**/*.ts'],
-                rules: {
-                    'no-restricted-imports': [
-                        'error',
-                        {
-                            patterns: [
-                                {
-                                    group: ['**/layers/admin', '**/layers/admin/**'],
-                                    message: 'Main server files must not import from layers/admin.',
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
+            { files: ['server/utils/runtimeEnv.ts'], rules: { 'no-restricted-properties': 'off' } },
+            restrictImports(
+                ['packages/core/src/**/*.ts'],
+                [
+                    'nuxt',
+                    'nuxt/*',
+                    'nitro',
+                    'nitro/*',
+                    'h3',
+                    'h3/*',
+                    'drizzle-orm',
+                    'drizzle-orm/*',
+                    'better-auth',
+                    'better-auth/*',
+                    '@better-auth/*',
+                    '@cloudflare/*',
+                    'workers-ai-provider',
+                    'workers-ai-provider/*',
+                ],
+                '@avatio/core must stay framework and infrastructure independent.',
+            ),
+            restrictImports(
+                ['packages/nuxt/src/**/*.ts'],
+                ['@avatio/cloudflare', '@avatio/cloudflare/*'],
+                '@avatio/nuxt must not depend on @avatio/cloudflare.',
+            ),
+            restrictImports(
+                ['shared/**/*.ts'],
+                ['drizzle-orm', 'drizzle-orm/*', '**/database/schema', '**/database/tables/*'],
+                'Shared HTTP contracts must not depend on database schema types.',
+            ),
+            restrictImports(
+                ['packages/cloudflare/src/**/*.ts'],
+                ['nuxt', 'nuxt/*', 'h3', 'h3/*', '@avatio/nuxt', '@avatio/nuxt/*'],
+                '@avatio/cloudflare must not depend on Nuxt, H3, or @avatio/nuxt.',
+            ),
+            restrictImports(
+                ['server/utils/catalog/**/*.ts'],
+                [
+                    '**/server/utils/setups',
+                    '**/server/utils/setups/**',
+                    '../setups/**',
+                    '**/layers/admin',
+                    '**/layers/admin/**',
+                ],
+                'Catalog server modules must not depend on setups or admin modules.',
+            ),
+            restrictImports(
+                ['server/utils/setups/**/*.ts'],
+                ['**/layers/admin', '**/layers/admin/**'],
+                'Setup server modules must not depend on admin modules.',
+            ),
+            restrictImports(
+                ['server/utils/email/**/*.ts'],
+                [
+                    '**/layers/admin',
+                    '**/layers/admin/**',
+                    '**/server/utils/catalog/**',
+                    '**/server/utils/setups/**',
+                    '../catalog/**',
+                    '../setups/**',
+                ],
+                'Email server modules must stay domain-independent.',
+            ),
+            restrictImports(
+                ['server/utils/*.ts'],
+                ['./catalog/**', './setups/**', '**/layers/admin', '**/layers/admin/**'],
+                'Shared server primitives must not depend on feature modules.',
+            ),
+            restrictImports(
+                ['app/**/*.ts', 'app/**/*.vue'],
+                ['**/layers/admin', '**/layers/admin/**'],
+                'Main app files must not directly import from layers/admin.',
+            ),
+            restrictImports(
+                ['server/**/*.ts'],
+                ['**/layers/admin', '**/layers/admin/**'],
+                'Main server files must not import from layers/admin.',
+            ),
         ],
     },
 })

@@ -9,70 +9,67 @@ const attrsWithoutClass = computed(() => {
     return rest
 })
 
-interface Props {
-    data?: TData[] | null
-    columns: TableColumn<TData>[]
-    loading?: boolean
-    filterOptions?: SelectItem[]
-    refresh?: () => Promise<void> | void
-    getRowContextMenuItems?: (row: TableRow<TData>) => ContextMenuItem[][]
-    selectable?: boolean
-}
-const props = withDefaults(defineProps<Props>(), {
-    selectable: true,
-})
+const props = withDefaults(
+    defineProps<{
+        data?: TData[] | null
+        columns: TableColumn<TData>[]
+        loading?: boolean
+        filterOptions?: SelectItem[]
+        refresh?: () => Promise<void> | void
+        getRowContextMenuItems?: (row: TableRow<TData>) => ContextMenuItem[][]
+        selectable?: boolean
+    }>(),
+    { selectable: true },
+)
 
 const UCheckbox = resolveComponent('UCheckbox')
-
 const filter = defineModel<string[]>('filter', { default: () => [] })
 const rowSelection = defineModel<Record<string, boolean>>('rowSelection', { default: () => ({}) })
 const searchQuery = defineModel<string>('searchQuery', { default: '' })
-
 const inputValue = ref(searchQuery.value)
-const syncSearchQuery = useDebounceFn(() => {
-    searchQuery.value = inputValue.value
-}, 300)
-
+const syncSearchQuery = useDebounceFn(() => (searchQuery.value = inputValue.value), 300)
 const selectedCount = computed(() => Object.values(rowSelection.value).filter(Boolean).length)
 
-const allColumns = computed<TableColumn<TData>[]>(() => {
-    if (!props.selectable) return props.columns
-    return [
-        {
-            id: 'select',
-            header: ({ table }) =>
-                h(UCheckbox, {
-                    modelValue: table.getIsSomePageRowsSelected()
-                        ? 'indeterminate'
-                        : table.getIsAllPageRowsSelected(),
-                    'onUpdate:modelValue': (value: boolean | 'indeterminate') =>
-                        table.toggleAllPageRowsSelected(!!value),
-                    'aria-label': 'Select all',
-                }),
-            cell: ({ row }) =>
-                h(UCheckbox, {
-                    modelValue: row.getIsSelected(),
-                    'onUpdate:modelValue': (value: boolean | 'indeterminate') =>
-                        row.toggleSelected(!!value),
-                    'aria-label': 'Select row',
-                }),
-        },
-        ...props.columns,
-    ]
-})
+const checkbox = (
+    modelValue: boolean | 'indeterminate',
+    onToggle: (v: boolean) => void,
+    ariaLabel: string,
+) =>
+    h(UCheckbox, {
+        modelValue,
+        'onUpdate:modelValue': (v: boolean | 'indeterminate') => onToggle(!!v),
+        'aria-label': ariaLabel,
+    })
+
+const allColumns = computed<TableColumn<TData>[]>(() =>
+    props.selectable
+        ? [
+              {
+                  id: 'select',
+                  header: ({ table }) =>
+                      checkbox(
+                          table.getIsSomePageRowsSelected()
+                              ? 'indeterminate'
+                              : table.getIsAllPageRowsSelected(),
+                          (v) => table.toggleAllPageRowsSelected(v),
+                          'Select all',
+                      ),
+                  cell: ({ row }) =>
+                      checkbox(row.getIsSelected(), (v) => row.toggleSelected(v), 'Select row'),
+              },
+              ...props.columns,
+          ]
+        : props.columns,
+)
 
 const contextMenuItems = ref<ContextMenuItem[][]>([])
-
-const onSelect = (_e: Event, row: TableRow<TData>) => {
-    row.toggleSelected(!row.getIsSelected())
-}
-
+const onSelect = (_e: Event, row: TableRow<TData>) => row.toggleSelected(!row.getIsSelected())
 const onContextmenu = (_e: Event, row: TableRow<TData>) => {
     if (props.getRowContextMenuItems) contextMenuItems.value = props.getRowContextMenuItems(row)
 }
 
-const tableRef = useTemplateRef('table')
-defineExpose({ table: tableRef })
+const table = useTemplateRef('table')
+defineExpose({ table })
 </script>
 
 <template>
@@ -87,7 +84,6 @@ defineExpose({ table: tableRef })
                 :ui="{ leadingIcon: 'size-4' }"
                 class="rounded-lg"
             />
-
             <USelect
                 v-if="filterOptions?.length"
                 v-model="filter"
@@ -100,7 +96,6 @@ defineExpose({ table: tableRef })
             >
                 <span>Filter</span>
             </USelect>
-
             <UInput
                 v-model="inputValue"
                 icon="mingcute:search-line"
@@ -110,9 +105,7 @@ defineExpose({ table: tableRef })
                 class="rounded-lg"
                 @update:model-value="syncSearchQuery"
             />
-
             <slot name="toolbar" />
-
             <UButton
                 v-if="refresh"
                 loading-auto

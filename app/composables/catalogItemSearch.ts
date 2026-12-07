@@ -1,5 +1,11 @@
-import { useDebounceFn } from '@vueuse/core'
-import { computed, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
+import type { MaybeRefOrGetter, Ref } from 'vue'
+
+interface ResolveJob {
+    id: string
+    url: string
+    status: 'queued' | 'resolving' | 'failed' | 'added' | 'duplicate'
+    error?: 'resolveFailed' | 'addFailed'
+}
 
 export const useCatalogItemSearch = (
     onSelect: (item: CatalogItemView) => boolean | void,
@@ -13,46 +19,35 @@ export const useCatalogItemSearch = (
     const searchTerm = options.searchTerm ?? ref('')
     const results = ref<CatalogItemView[]>([])
     const pagination = ref<PaginationResponse<CatalogItemView[]>['pagination']>()
-    const pending = ref(false)
+    const [pending, composing, active, tooManyUrls] = [
+        ref(false),
+        ref(false),
+        ref(false),
+        ref(false),
+    ]
     const failedPage = ref<number>()
-    const composing = ref(false)
-    const active = ref(false)
-    const jobs = ref<
-        {
-            id: string
-            url: string
-            status: 'queued' | 'resolving' | 'failed' | 'added' | 'duplicate'
-            error?: 'resolveFailed' | 'addFailed'
-        }[]
-    >([])
-    const tooManyUrls = ref(false)
+    const jobs = ref<ResolveJob[]>([])
     const selectedIds = computed(() => toValue(options.selectedIds) ?? [])
     const atLimit = computed(() => toValue(options.atLimit) ?? false)
     const urls = computed(() =>
-        [...new Set(searchTerm.value.match(/https?:\/\/[^\s<>"']+/giu) ?? [])].filter((url) => {
-            try {
-                return Boolean(new URL(url))
-            } catch {
-                return false
-            }
-        }),
+        [...new Set(searchTerm.value.match(/https?:\/\/[^\s<>"']+/giu) ?? [])].filter((u) =>
+            URL.canParse(u),
+        ),
     )
-    let generation = 0
-    let session = 0
-    let fetching = false
+    let generation = 0,
+        session = 0,
+        fetching = false
     let request: AbortController | undefined
     const resolving = new Set<AbortController>()
 
     const fetchResults = async (page = 1) => {
         if (fetching || composing.value || !active.value) return
         const current = generation
-        const controller = new AbortController()
-        request = controller
-        fetching = true
-        pending.value = true
+        const controller = (request = new AbortController())
+        fetching = pending.value = true
         failedPage.value = undefined
         try {
-            const response = await $fetch<PaginationResponse<CatalogItemView[]>>(
+            const res = await $fetch<PaginationResponse<CatalogItemView[]>>(
                 toValue(options.endpoint) ?? '/api/items',
                 {
                     query: {
@@ -64,43 +59,43 @@ export const useCatalogItemSearch = (
                 },
             )
             if (current !== generation) return
-            const next = page === 1 ? response.data : [...results.value, ...response.data]
-            results.value = [...new Map(next.map((item) => [item.id, item])).values()]
-            pagination.value = response.pagination
+            const next = page === 1 ? res.data : [...results.value, ...res.data]
+            results.value = [...new Map(next.map((i) => [i.id, i])).values()]
+            pagination.value = res.pagination
         } catch (error) {
             if (current === generation && !controller.signal.aborted) {
                 failedPage.value = page
                 console.error('Failed to search items:', error)
             }
         } finally {
-            if (current === generation) {
-                pending.value = false
-                fetching = false
-            }
+            if (current === generation) fetching = pending.value = false
         }
     }
+
     const search = useDebounceFn(fetchResults, 300, { maxWait: 600 })
     const queueSearch = () => {
         generation += 1
         request?.abort()
         fetching = false
         results.value = []
-        pagination.value = undefined
-        failedPage.value = undefined
+        pagination.value = failedPage.value = undefined
         pending.value = active.value
         if (active.value && !composing.value) void search()
     }
     watch([searchTerm, () => toValue(options.endpoint)], queueSearch, { flush: 'sync' })
+
     const activate = () => {
         if (active.value) return
         active.value = true
         queueSearch()
     }
-    const selectItem = (item: CatalogItemView) => {
-        if (selectedIds.value.includes(item.id)) return 'duplicate' as const
-        if (atLimit.value || onSelect(item) === false) return 'failed' as const
-        return 'added' as const
-    }
+    const selectItem = (item: CatalogItemView) =>
+        selectedIds.value.includes(item.id)
+            ? ('duplicate' as const)
+            : atLimit.value || onSelect(item) === false
+              ? ('failed' as const)
+              : ('added' as const)
+
     const runQueue = () => {
         while (resolving.size < 4) {
             const job = jobs.value.find(({ status }) => status === 'queued')
@@ -131,9 +126,10 @@ export const useCatalogItemSearch = (
                 })
         }
     }
+
     const resolveUrls = () => {
         const known = new Set(jobs.value.map(({ url }) => url))
-        const next = urls.value.filter((url) => !known.has(url))
+        const next = urls.value.filter((u) => !known.has(u))
         tooManyUrls.value = next.length > 32
         if (tooManyUrls.value || atLimit.value) return
         jobs.value.push(
@@ -142,23 +138,23 @@ export const useCatalogItemSearch = (
         searchTerm.value = ''
         runQueue()
     }
+
     const retryJob = (id: string) => {
-        const job = jobs.value.find((candidate) => candidate.id === id)
+        const job = jobs.value.find((c) => c.id === id)
         if (!job || job.status !== 'failed' || atLimit.value) return
         job.status = 'queued'
         job.error = undefined
         runQueue()
     }
+
     const reset = () => {
         session += 1
-        active.value = false
-        composing.value = false
+        active.value = composing.value = tooManyUrls.value = false
         searchTerm.value = ''
         queueSearch()
-        for (const controller of resolving) controller.abort()
+        for (const c of resolving) c.abort()
         resolving.clear()
         jobs.value = []
-        tooManyUrls.value = false
     }
     onScopeDispose(reset)
 

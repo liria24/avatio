@@ -1,8 +1,5 @@
 <script lang="ts" setup>
-interface Props {
-    byLiria?: boolean
-}
-const props = defineProps<Props>()
+const props = defineProps<{ byLiria?: boolean }>()
 </script>
 
 <template>

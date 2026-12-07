@@ -7,20 +7,6 @@ const body = z.object({
     role: z.enum(['user', 'admin']),
 })
 
-export default promiseEventHandler(async ({ event }) => {
-    await requireAdminSession(event)
-    const { name, email, password, role } = await validateBody(body)
-    const { headers } = event
-
-    const result = await serverAuth(event).api.createUser({
-        headers,
-        body: {
-            name,
-            email,
-            password,
-            role,
-        },
-    })
-
-    return result
-})
+export default adminEventHandler(async ({ event }) =>
+    serverAuth(event).api.createUser({ headers: event.headers, body: await validateBody(body) }),
+)

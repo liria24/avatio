@@ -1,34 +1,20 @@
 import type { ViewerContext } from '@avatio/core/users'
 
-const defaultPreferences = {
-    showPrivateSetups: true,
-    showNsfw: false,
-} as const
+const defaultPreferences = { showPrivateSetups: true, showNsfw: false } as const
 
 export const useViewerContext = () => {
     const session = useUserSession()
     const settings = useUserSettings({ immediate: session.loggedIn.value })
-
-    watch(session.loggedIn, (loggedIn) => {
-        if (loggedIn) void settings.refresh()
-        else settings.clear()
-    })
+    watch(session.loggedIn, (loggedIn) => (loggedIn ? void settings.refresh() : settings.clear()))
 
     const viewer = computed<ViewerContext>(() => {
-        const identity = session.user.value
-            ? {
-                  id: session.user.value.id,
-                  role: session.user.value.role ?? null,
-                  banned: session.user.value.banned ?? false,
-              }
-            : null
+        const u = session.user.value
+        const identity = u ? { id: u.id, role: u.role ?? null, banned: u.banned ?? false } : null
+        const s = settings.data.value
         return {
             identity,
-            preferences: settings.data.value
-                ? {
-                      showPrivateSetups: settings.data.value.showPrivateSetups,
-                      showNsfw: settings.data.value.showNSFW,
-                  }
+            preferences: s
+                ? { showPrivateSetups: s.showPrivateSetups, showNsfw: s.showNSFW }
                 : defaultPreferences,
             capabilities: {
                 administerUsers: identity?.role === 'admin',

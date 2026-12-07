@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import { effectScope, isProxy, ref } from 'vue'
 
 import { useSetupPointHistory } from '../../../app/composables/setupPointHistory'
@@ -15,9 +15,7 @@ describe('point edit history', () => {
             }),
         )!
         history.commit([...points.value, { ...points.value[0]!, id: 'two' }])
-        history.commit(
-            points.value.map((point) => (point.id === 'one' ? { ...point, x: 0.8 } : point)),
-        )
+        history.commit(points.value.map((p) => (p.id === 'one' ? { ...p, x: 0.8 } : p)))
         expect(points.value).toHaveLength(2)
         history.undo()
         expect(points.value[0]!.x).toBe(0.2)

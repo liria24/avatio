@@ -5,12 +5,16 @@ import {
     type ProviderSnapshot,
 } from '@avatio/core/catalog'
 import { matchCatalogReference } from '@avatio/nuxt/runtime/catalog/references'
-import type { H3Event } from '@nuxt/nitro-server/h3'
 import { and, eq, isNull } from 'drizzle-orm'
+import type { H3Event } from 'nitro/h3'
 import { catalogItems } from '~~/database/schema'
 import type { CatalogItemView } from '~~/shared/types/catalog'
 
 const log = logger('resolveCatalogReference')
+const providerTemporarilyUnavailable = () =>
+    createError({ statusCode: 503, message: 'The provider is temporarily unavailable.' })
+const sourceUnavailable = () =>
+    serverError.notFound({ responseMessage: 'The provider source is unavailable.' })
 
 const scheduleCatalogDisplayName = (
     event: H3Event,
@@ -81,14 +85,15 @@ export const resolveCatalogReference = async (
     input: string,
     userId: string,
 ) => {
-    const knownItem = await queryCatalogItem(db, input)
-    if (knownItem) {
-        runAfterResponse(enqueueReferencedCatalogSources([knownItem.id]))
-        return knownItem
-    }
     const reference = matchCatalogReference(input)
-    if (!reference)
+    if (!reference) {
+        const knownItem = await queryCatalogItem(db, input)
+        if (knownItem) {
+            runAfterResponse(enqueueReferencedCatalogSources([knownItem.id]))
+            return knownItem
+        }
         throw serverError.badRequest({ responseMessage: 'Unsupported catalog reference.' })
+    }
     await enforceRateLimit({ binding: 'RATE_LIMIT_ITEM_RESOLUTION', key: userId })
     const repository = getCatalogRepository()
     let source = await repository.findSourceByExternalId(
@@ -99,11 +104,8 @@ export const resolveCatalogReference = async (
         return finishCatalogResolution(event, db, repository, source)
     if (source?.nextCheckAt && source.nextCheckAt > new Date()) {
         if (source.availability === 'unknown' || source.syncState === 'error')
-            throw createError({
-                statusCode: 503,
-                message: 'The provider is temporarily unavailable.',
-            })
-        throw serverError.notFound({ responseMessage: 'The provider source is unavailable.' })
+            throw providerTemporarilyUnavailable()
+        throw sourceUnavailable()
     }
     const providers = await getCatalogProviderRegistry()
     const cacheInvalidator = getCacheInvalidator(event)
@@ -113,13 +115,8 @@ export const resolveCatalogReference = async (
         if (!provider)
             throw serverError.badRequest({ responseMessage: 'Unsupported catalog provider.' })
         const resolved = await provider.fetch(reference)
-        if (resolved.status === 'transient_error')
-            throw createError({
-                statusCode: 503,
-                message: 'The provider is temporarily unavailable.',
-            })
-        if (resolved.status !== 'available')
-            throw serverError.notFound({ responseMessage: 'The provider source is unavailable.' })
+        if (resolved.status === 'transient_error') throw providerTemporarilyUnavailable()
+        if (resolved.status !== 'available') throw sourceUnavailable()
         // Discover the canonical provider identity before creating an Avatio ID.
         initialSnapshot = resolved.snapshot
         source = await repository.ensureSource(initialSnapshot.reference)
@@ -147,9 +144,8 @@ export const resolveCatalogReference = async (
         throw error
     })
     if (result.stale || result.result.status === 'transient_error')
-        throw createError({ statusCode: 503, message: 'The provider is temporarily unavailable.' })
-    if (result.result.status !== 'available')
-        throw serverError.notFound({ responseMessage: 'The provider source is unavailable.' })
+        throw providerTemporarilyUnavailable()
+    if (result.result.status !== 'available') throw sourceUnavailable()
     source = (await repository.findSource(source.id)) ?? source
     return finishCatalogResolution(event, db, repository, source)
 }

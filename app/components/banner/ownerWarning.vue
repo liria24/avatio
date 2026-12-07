@@ -11,11 +11,8 @@ const emit = defineEmits<{ close: [] }>()
             class="my-auto flex items-start gap-2"
         >
             <Icon name="mingcute:mail-fill" size="18" />
-            <p class="text-toned sentence w-fit text-xs">
-                {{ t('banner.ownerWarning') }}
-            </p>
+            <p class="text-toned sentence w-fit text-xs">{{ t('banner.ownerWarning') }}</p>
         </ULink>
-
         <UButton
             :aria-label="t('close')"
             icon="mingcute:close-line"

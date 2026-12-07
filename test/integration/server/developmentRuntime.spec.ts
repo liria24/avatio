@@ -1,10 +1,11 @@
 import { betterAuth } from 'better-auth/minimal'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 
 import { getStageConfig } from '../../../config/environment'
 import { createAvatioAuthOptions } from '../../../server/auth.config'
-import { createTestD1 } from '../../helpers/d1'
+import { createTestD1, qCount } from '../../helpers/d1'
 
-vi.mock('@nuxtjs/better-auth/config', () => ({ defineServerAuth: (value: unknown) => value }))
+vi.mock('@nuxtjs/better-auth/config', () => ({ defineServerAuth: (v: unknown) => v }))
 afterEach(() => vi.unstubAllGlobals())
 
 const url = 'https://dev.avatio.me'
@@ -32,8 +33,8 @@ it('keeps Twitter OAuth and only the typed development origin', () => {
 it.each(['production', 'development'])(
     'rejects email registration in %s despite the public UI flag',
     async (stage) => {
-        const database = createTestD1()
-        vi.stubGlobal('__env__', { APP_DB: database.binding, STAGE: stage })
+        const { sqlite, binding } = createTestD1()
+        vi.stubGlobal('__env__', { APP_DB: binding, STAGE: stage })
         const options = authOptions()
         const auth = betterAuth({
             ...options,
@@ -52,11 +53,9 @@ it.each(['production', 'development'])(
                     },
                 }),
             ).rejects.toThrow()
-            expect(
-                database.sqlite.prepare('SELECT count(*) AS count FROM users').get(),
-            ).toMatchObject({ count: 0 })
+            expect(qCount(sqlite, 'users')).toBe(0)
         } finally {
-            database.sqlite.close()
+            sqlite.close()
         }
     },
 )

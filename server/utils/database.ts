@@ -14,22 +14,25 @@ export const getDatabaseBinding = () => {
     return binding as D1Database
 }
 
+const dbCache = new WeakMap<D1Database, AppDatabase>()
+
 const useDB = (): AppDatabase => {
-    return drizzle(getDatabaseBinding(), { relations })
+    const binding = getDatabaseBinding()
+    let db = dbCache.get(binding)
+    if (!db) {
+        db = drizzle(binding, { relations })
+        dbCache.set(binding, db)
+    }
+    return db
 }
 
 // Better Auth is initialized at module scope, while Nitro injects bindings at request time.
 const dbProxy = new Proxy({} as AppDatabase, {
-    get(_target, prop) {
-        return useDB()[prop as keyof AppDatabase]
-    },
+    get: (_target, prop) => useDB()[prop as keyof AppDatabase],
 })
 
-export const executeAppBatch = async (db: AppDatabase, queries: BatchItem<'sqlite'>[]) => {
-    const first = queries[0]
-    if (!first) return []
-    return db.batch([first, ...queries.slice(1)])
-}
+export const executeAppBatch = async (db: AppDatabase, queries: BatchItem<'sqlite'>[]) =>
+    queries[0] ? db.batch([queries[0], ...queries.slice(1)]) : []
 
 // D1 limits LIKE patterns to 50 bytes; user searches are literal text.
 export const searchText = (
@@ -43,4 +46,4 @@ export const searchText = (
     return operator === 'starts_with' ? sql`${position} = 1` : sql`${position} > 0`
 }
 
-export { useDB, dbProxy, relations, schema }
+export { dbProxy, relations, schema, useDB }

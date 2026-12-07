@@ -1,84 +1,36 @@
 import { SQLiteCatalogRepository } from '@avatio/cloudflare'
 import type { CatalogClassificationResult } from '@avatio/core'
-import type { H3Event } from '@nuxt/nitro-server/h3'
 import { eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/d1'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { H3Event } from 'nitro/h3'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
-import { relations } from '../../../database/relations'
 import { catalogItems, itemSources } from '../../../database/schema'
-import { createTestD1 } from '../../helpers/d1'
+import { createTestDb } from '../../helpers/d1'
 
-let database: ReturnType<typeof createTestD1>
-let db: ReturnType<typeof drizzle<typeof relations>>
-let repository: SQLiteCatalogRepository
+let ctx: ReturnType<typeof createTestDb>
+let repo: SQLiteCatalogRepository
 const classify = vi.fn<() => Promise<CatalogClassificationResult>>()
 
 beforeEach(() => {
-    database = createTestD1()
-    db = drizzle(database.binding, { relations })
-    repository = new SQLiteCatalogRepository(db, async (queries) => {
-        const first = queries[0]!
-        return (await db.batch([first, ...queries.slice(1)])) as unknown[]
-    })
-    classify.mockReset()
-    vi.stubGlobal('logger', () => ({ warn: vi.fn() }))
-    vi.stubGlobal('getCatalogItemClassifier', () => ({
-        model: 'typesafe/jev',
-        classifier: { classify },
-    }))
-    vi.stubGlobal(
-        'invalidateCacheResources',
-        vi.fn(async () => undefined),
+    ctx = createTestDb()
+    repo = new SQLiteCatalogRepository(
+        ctx.db,
+        async (q) => (await ctx.db.batch([q[0]!, ...q.slice(1)])) as unknown[],
     )
-    vi.stubGlobal('EDGE_CACHE_TAGS', { items: 'items' })
+    classify.mockReset()
+    for (const [k, v] of Object.entries({
+        logger: () => ({ warn: vi.fn() }),
+        getCatalogItemClassifier: () => ({ model: 'typesafe/jev', classifier: { classify } }),
+        invalidateCacheResources: vi.fn(async () => undefined),
+        EDGE_CACHE_TAGS: { items: 'items' },
+    }))
+        vi.stubGlobal(k, v)
 })
-
 afterEach(() => {
-    database.sqlite.close()
+    ctx.sqlite.close()
     vi.unstubAllGlobals()
     vi.resetModules()
 })
-
-const createAvailableSource = async () => {
-    const source = await repository.ensureSource({
-        providerKey: 'booth',
-        externalId: '123',
-        canonicalUrl: 'https://booth.pm/items/123',
-    })
-    const now = new Date()
-    const lease = await repository.claimDueSource(
-        source.id,
-        now,
-        new Date(now.getTime() + 30_000),
-        true,
-    )
-    if (!lease) throw new Error('Expected source lease')
-    await repository.completeSourceSync({
-        sourceId: source.id,
-        leaseToken: lease.token,
-        availability: 'available',
-        snapshot: {
-            reference: {
-                providerKey: 'booth',
-                externalId: '123',
-                canonicalUrl: 'https://booth.pm/items/123',
-            },
-            name: 'Avatar',
-            image: null,
-            price: null,
-            popularityCount: null,
-            nsfw: false,
-            category: null,
-            metadata: { description: 'A VR avatar' },
-            publisherSourceId: null,
-        },
-        checkedAt: now,
-        nextCheckAt: new Date(now.getTime() + 60_000),
-        successful: true,
-    })
-    return (await repository.findSource(source.id))!
-}
 
 it('applies only current high-confidence classifications and preserves manual overrides', async () => {
     classify
@@ -100,63 +52,86 @@ it('applies only current high-confidence classifications and preserves manual ov
             probabilities: { avatar: 0.85, unknown: 0.15 },
             model: 'jev-1.13.0',
         })
-    let source = await createAvailableSource()
-    const { classifyCatalogSource } = await import('../../../server/utils/catalog/classification')
 
-    await classifyCatalogSource({} as H3Event, repository, source)
-    await classifyCatalogSource({} as H3Event, repository, source)
+    const ref = {
+        providerKey: 'booth',
+        externalId: '123',
+        canonicalUrl: 'https://booth.pm/items/123',
+    }
+    const created = await repo.ensureSource(ref)
+    const now = new Date()
+    const lease = (await repo.claimDueSource(
+        created.id,
+        now,
+        new Date(now.getTime() + 30_000),
+        true,
+    ))!
+    await repo.completeSourceSync({
+        sourceId: created.id,
+        leaseToken: lease.token,
+        availability: 'available',
+        successful: true,
+        snapshot: {
+            reference: ref,
+            name: 'Avatar',
+            image: null,
+            price: null,
+            popularityCount: null,
+            nsfw: false,
+            category: null,
+            metadata: { description: 'A VR avatar' },
+            publisherSourceId: null,
+        },
+        checkedAt: now,
+        nextCheckAt: new Date(now.getTime() + 60_000),
+    })
+    let source = (await repo.findSource(created.id))!
+    const { classifyCatalogSource } = await import('../../../server/utils/catalog/classification')
+    const bumpAndClassify = async (displayName: string) => {
+        await ctx.db
+            .update(itemSources)
+            .set({ displayName, updatedAt: new Date(source.updatedAt.getTime() + 1) })
+            .where(eq(itemSources.id, source.id))
+        source = (await repo.findSource(source.id))!
+        await classifyCatalogSource({} as H3Event, repo, source)
+    }
+
+    await classifyCatalogSource({} as H3Event, repo, source)
+    await classifyCatalogSource({} as H3Event, repo, source)
     expect(classify).toHaveBeenCalledOnce()
-    expect(await repository.findItem(source.itemId)).toMatchObject({
+    expect(await repo.findItem(source.itemId)).toMatchObject({
         categoryOverride: null,
         categoryOverrideOrigin: null,
     })
-    expect(await repository.findClassification(source.itemId)).toMatchObject({
+    expect(await repo.findClassification(source.itemId)).toMatchObject({
         status: 'uncertain',
         confidence: 0.84,
     })
 
-    await db
-        .update(itemSources)
-        .set({ displayName: 'Updated Avatar', updatedAt: new Date(source.updatedAt.getTime() + 1) })
-        .where(eq(itemSources.id, source.id))
-    source = (await repository.findSource(source.id))!
-    await classifyCatalogSource({} as H3Event, repository, source)
-    expect(await repository.findItem(source.itemId)).toMatchObject({
+    await bumpAndClassify('Updated Avatar')
+    expect(await repo.findItem(source.itemId)).toMatchObject({
         categoryOverride: null,
         categoryOverrideOrigin: null,
     })
-    expect(await repository.findClassification(source.itemId)).toMatchObject({
+    expect(await repo.findClassification(source.itemId)).toMatchObject({
         status: 'uncertain',
         category: 'unknown',
         confidence: 0.99,
     })
 
-    await db
-        .update(itemSources)
-        .set({
-            displayName: 'Categorized Avatar',
-            updatedAt: new Date(source.updatedAt.getTime() + 1),
-        })
-        .where(eq(itemSources.id, source.id))
-    source = (await repository.findSource(source.id))!
-    await classifyCatalogSource({} as H3Event, repository, source)
-    expect(await repository.findItem(source.itemId)).toMatchObject({
+    await bumpAndClassify('Categorized Avatar')
+    expect(await repo.findItem(source.itemId)).toMatchObject({
         categoryOverride: 'avatar',
         categoryOverrideOrigin: 'ai',
     })
 
-    await db
+    await ctx.db
         .update(catalogItems)
         .set({ categoryOverride: 'clothing', categoryOverrideOrigin: 'manual' })
         .where(eq(catalogItems.id, source.itemId))
-    await db
-        .update(itemSources)
-        .set({ displayName: 'Another Avatar', updatedAt: new Date(source.updatedAt.getTime() + 1) })
-        .where(eq(itemSources.id, source.id))
-    source = (await repository.findSource(source.id))!
-    await classifyCatalogSource({} as H3Event, repository, source)
+    await bumpAndClassify('Another Avatar')
     expect(classify).toHaveBeenCalledTimes(3)
-    expect(await repository.findItem(source.itemId)).toMatchObject({
+    expect(await repo.findItem(source.itemId)).toMatchObject({
         categoryOverride: 'clothing',
         categoryOverrideOrigin: 'manual',
     })

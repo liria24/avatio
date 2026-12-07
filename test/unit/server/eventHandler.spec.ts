@@ -1,0 +1,87 @@
+import { createError, type H3Event } from 'nitro/h3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
+
+import {
+    assertSessionNotBanned,
+    authedSessionEventHandler,
+    promiseEventHandler,
+    sessionEventHandler,
+    useEvent,
+} from '../../../server/utils/eventHandler'
+import { canUseSetupItemPoints } from '../../../server/utils/setups/itemPointsRollout'
+
+describe('eventHandler, banned-user policy, and rollout helpers', () => {
+    const db = { kind: 'db' }
+    const event = { context: {}, path: '/api/admin/test' } as unknown as H3Event
+
+    beforeEach(() => {
+        vi.stubGlobal('createError', createError)
+        vi.stubGlobal('useDB', () => db)
+        vi.stubGlobal('isDatabaseUniqueConflict', (error: unknown) => error === 'unique')
+    })
+    afterEach(() => {
+        vi.unstubAllGlobals()
+        vi.resetModules()
+    })
+
+    it('binds H3Event via AsyncLocalStorage and maps unique conflicts to 409', async () => {
+        const ok = promiseEventHandler(({ db: passedDb }) => ({
+            sameEvent: useEvent() === event,
+            passedDb,
+        }))
+        await expect(ok(event)).resolves.toEqual({ sameEvent: true, passedDb: db })
+        await expect(
+            promiseEventHandler(() => {
+                throw 'unique'
+            })(event),
+        ).rejects.toMatchObject({ statusCode: 409 })
+    })
+
+    it('enforces banned-user policy independently across assertSessionNotBanned, handlers, and requireAdminSession', async () => {
+        const forbidden = new Error('forbidden')
+        vi.stubGlobal('serverError', { forbidden: () => forbidden })
+        expect(() =>
+            assertSessionNotBanned({
+                user: { id: 'admin-1', role: 'admin', banned: true },
+            } as never),
+        ).toThrow(forbidden)
+        expect(() =>
+            assertSessionNotBanned({
+                user: { id: 'user-1', role: 'user', banned: false },
+            } as never),
+        ).not.toThrow()
+
+        const activeAdmin = { user: { id: 'admin-1', role: 'admin', banned: false } }
+        const bannedAdmin = { user: { id: 'admin-1', role: 'admin', banned: true } }
+        const requireUserSession = vi
+            .fn()
+            .mockResolvedValueOnce(activeAdmin)
+            .mockResolvedValueOnce(bannedAdmin)
+        vi.stubGlobal('requireUserSession', requireUserSession)
+        vi.stubGlobal('assertSessionNotBanned', assertSessionNotBanned)
+        const { requireAdminSession } = await import('../../../layers/admin/server/utils/session')
+        await expect(requireAdminSession(event)).resolves.toBe(activeAdmin)
+        expect(requireUserSession).toHaveBeenCalledWith(event, { user: { role: 'admin' } })
+        await expect(requireAdminSession(event)).rejects.toThrow(forbidden)
+
+        const banned = { user: { id: 'u1', role: 'user', banned: true } }
+        vi.stubGlobal('getRequestSession', async () => banned)
+        vi.stubGlobal('requireUserSession', async () => banned)
+        vi.stubGlobal('serverError', undefined)
+        await expect(
+            sessionEventHandler(() => 'ok', { rejectBannedUser: true })(event),
+        ).rejects.toMatchObject({ statusCode: 403 })
+        await expect(
+            authedSessionEventHandler(() => 'ok', { rejectBannedUser: true })(event),
+        ).rejects.toMatchObject({ statusCode: 403 })
+    })
+
+    it('evaluates setup item points rollout against runtime feature flags', async () => {
+        for (const enabled of [true, false]) {
+            vi.stubGlobal('getFeatureFlags', () => ({ isEnabled: async () => enabled }))
+            await expect(canUseSetupItemPoints(event, { id: 'a', role: 'admin' })).resolves.toBe(
+                enabled,
+            )
+        }
+    })
+})

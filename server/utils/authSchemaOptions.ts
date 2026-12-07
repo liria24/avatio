@@ -9,40 +9,18 @@ import {
     RATE_LIMIT_WINDOW,
 } from '../../shared/utils/constants'
 
-const minUsernameLength = 3
-
 export const authSchemaOptions = {
-    advanced: {
-        database: {
-            joins: true,
-        },
-    },
-
-    account: {
-        fields: {
-            accountId: 'providerAccountId',
-        },
-    },
-
-    user: {
-        additionalFields: authAdditionalFields,
-    },
-
-    plugins: [username({ minUsernameLength }), admin(), multiSession()] as const,
-
+    advanced: { database: { joins: true } },
+    account: { fields: { accountId: 'providerAccountId' } },
+    user: { additionalFields: authAdditionalFields },
+    plugins: [username({ minUsernameLength: 3 }), admin(), multiSession()] as const,
     rateLimit: {
         enabled: true,
         window: RATE_LIMIT_WINDOW,
         max: RATE_LIMIT_DEFAULT,
         customRules: {
-            '/sign-in/social': {
-                window: RATE_LIMIT_WINDOW,
-                max: RATE_LIMIT_SIGNIN,
-            },
-            '/get-session': {
-                window: RATE_LIMIT_WINDOW,
-                max: RATE_LIMIT_SESSION,
-            },
+            '/sign-in/social': { window: RATE_LIMIT_WINDOW, max: RATE_LIMIT_SIGNIN },
+            '/get-session': { window: RATE_LIMIT_WINDOW, max: RATE_LIMIT_SESSION },
         },
         storage: 'database',
     },

@@ -2,18 +2,10 @@
 import { useForm } from '@tanstack/vue-form'
 
 const { t } = useI18n()
-const toast = useToast()
+const toast = useActionToast()
 const { user, updateUser, fetchSession } = useUserSession()
-
 const updating = ref(false)
 const usernameAvailable = ref(false)
-
-const getProfileValues = () => ({
-    username: user.value!.username || '',
-    name: user.value!.name || '',
-    bio: user.value!.bio || '',
-    links: [...(user.value!.links || [])],
-})
 
 const profileFormSchema = usersUpdateSchema.pick({ username: true, name: true }).required().extend({
     bio: usersUpdateSchema.shape.bio.unwrap().unwrap(),
@@ -23,76 +15,73 @@ const profileFormSchema = usersUpdateSchema.pick({ username: true, name: true })
 const saveProfile = async (data: Parameters<typeof updateUser>[0]) => {
     try {
         await updateUser(data)
-        toast.add({
-            id: 'profile-saved',
-            icon: 'mingcute:check-line',
-            title: t('settings.general.toast.profileSaved'),
-            color: 'success',
-        })
+        toast.success(t('settings.general.toast.profileSaved'), { id: 'profile-saved' })
         await fetchSession({ force: true })
         return true
     } catch (error) {
         console.error('Failed to save profile:', error)
-        toast.add({
+        toast.error(t('settings.general.toast.saveFailed'), {
             id: 'profile-save-failed',
-            icon: 'mingcute:close-line',
-            title: t('settings.general.toast.saveFailed'),
             description: t('settings.general.toast.saveFailedDescription'),
-            color: 'error',
         })
         return false
     }
 }
 
 const profileForm = useForm({
-    defaultValues: getProfileValues(),
+    defaultValues: {
+        username: user.value!.username || '',
+        name: user.value!.name || '',
+        bio: user.value!.bio || '',
+        links: [...(user.value!.links || [])],
+    },
     validators: [{ triggers: ['change'], run: profileFormSchema }],
     onSubmit: async ({ value, formApi }) => {
-        const normalized = {
+        const next = {
             username: value.username.trim(),
             name: value.name.trim(),
             bio: value.bio.trim(),
             links: value.links,
         }
-        const current = user.value
+        const cur = user.value
         const changes = {
-            ...(normalized.username !== current?.username ? { username: normalized.username } : {}),
-            ...(normalized.name !== current?.name ? { name: normalized.name } : {}),
-            ...(normalized.bio !== (current?.bio || '') ? { bio: normalized.bio } : {}),
-            ...(JSON.stringify(normalized.links) !== JSON.stringify(current?.links || [])
-                ? { links: normalized.links }
-                : {}),
+            ...(next.username !== cur?.username && { username: next.username }),
+            ...(next.name !== cur?.name && { name: next.name }),
+            ...(next.bio !== (cur?.bio || '') && { bio: next.bio }),
+            ...(JSON.stringify(next.links) !== JSON.stringify(cur?.links || []) && {
+                links: next.links,
+            }),
         }
-        if (!Object.keys(changes).length || (await saveProfile(changes))) formApi.reset(normalized)
+        if (!Object.keys(changes).length || (await saveProfile(changes))) formApi.reset(next)
     },
 })
 
-const processImage = async (file: File) => {
-    if (!profileForm.state.values.username) return
-
-    updating.value = true
-
-    try {
-        const image = await uploadImage(file, 'avatar')
-
-        await updateUser({ image: image.url })
-    } catch (error) {
-        console.error('Failed to upload image:', error)
-    } finally {
-        updating.value = false
-    }
-}
-
+const avatarMenuItems = computed(() => [
+    {
+        icon: 'mingcute:delete-2-fill',
+        label: t('delete'),
+        color: 'error' as const,
+        onSelect: () => saveProfile({ image: null }),
+    },
+])
 const { open, reset, onChange } = useFileDialog({
     accept: 'image/png, image/jpg, image/jpeg, image/webp',
     multiple: false,
     directory: false,
 })
-
 onChange(async (files) => {
-    if (!files?.length || !files[0]) return
-    await processImage(files[0])
-    reset()
+    const file = files?.[0]
+    if (!file || !profileForm.state.values.username) return
+    updating.value = true
+    try {
+        const { url } = await uploadImage(file, 'avatar')
+        await updateUser({ image: url })
+    } catch (error) {
+        console.error('Failed to upload image:', error)
+    } finally {
+        updating.value = false
+        reset()
+    }
 })
 </script>
 
@@ -108,7 +97,7 @@ onChange(async (files) => {
             >
                 <NuxtImg
                     v-if="user?.image"
-                    :src="user?.image"
+                    :src="user.image"
                     :alt="$t('settings.general.profile.avatarAlt')"
                     :width="256"
                     :height="256"
@@ -123,7 +112,6 @@ onChange(async (files) => {
                 >
                     <Icon name="mingcute:user-3-fill" size="64" class="text-muted" />
                 </div>
-
                 <UFieldGroup class="w-full">
                     <UButton
                         icon="mingcute:folder-fill"
@@ -134,20 +122,9 @@ onChange(async (files) => {
                         :loading="updating"
                         @click="open()"
                     />
-
                     <UDropdownMenu
-                        :content="{
-                            side: 'bottom',
-                            align: 'end',
-                        }"
-                        :items="[
-                            {
-                                icon: 'mingcute:delete-2-fill',
-                                label: $t('delete'),
-                                color: 'error',
-                                onSelect: () => saveProfile({ image: null }),
-                            },
-                        ]"
+                        :content="{ side: 'bottom', align: 'end' }"
+                        :items="avatarMenuItems"
                     >
                         <UButton
                             :aria-label="$t('settings.general.profile.moreOptions')"
@@ -218,13 +195,13 @@ onChange(async (files) => {
                 </profileForm.ArrayField>
 
                 <profileForm.Subscribe
-                    v-slot="formState"
+                    v-slot="s"
                     :selector="
-                        (state) => ({
-                            canSubmit: state.canSubmit,
-                            isDefaultValue: state.isDefaultValue,
-                            isSubmitting: state.isSubmitting,
-                            username: state.values.username,
+                        (st) => ({
+                            canSubmit: st.canSubmit,
+                            isDefaultValue: st.isDefaultValue,
+                            isSubmitting: st.isSubmitting,
+                            username: st.values.username,
                         })
                     "
                 >
@@ -233,11 +210,11 @@ onChange(async (files) => {
                         :label="$t('save')"
                         color="neutral"
                         :disabled="
-                            formState.isDefaultValue ||
-                            !formState.canSubmit ||
-                            (formState.username !== user?.username && !usernameAvailable)
+                            s.isDefaultValue ||
+                            !s.canSubmit ||
+                            (s.username !== user?.username && !usernameAvailable)
                         "
-                        :loading="formState.isSubmitting"
+                        :loading="s.isSubmitting"
                         class="ml-auto"
                     />
                 </profileForm.Subscribe>

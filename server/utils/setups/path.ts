@@ -3,12 +3,9 @@ import { nanoid } from 'nanoid'
 
 import { reservedRootPaths, routeLocales, staticPagePaths } from '#avatio/routes'
 
-const setupIdPolicy = {
-    isReserved: (id: string) => reservedRootPaths.has(id.toLowerCase()),
-}
+const setupIdPolicy = { isReserved: (id: string) => reservedRootPaths.has(id.toLowerCase()) }
 
 export const getSetupPath = (id: string) => setupPath(id, setupIdPolicy)
-
 export const getSetupIdFromPath = (pathname: string) =>
     matchSetupPath(pathname, setupIdPolicy, routeLocales, staticPagePaths)
 

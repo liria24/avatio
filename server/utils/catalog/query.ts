@@ -10,85 +10,123 @@ import {
 } from '~~/database/schema'
 import type { AdminCatalogItemView, CatalogItemView } from '~~/shared/types/catalog'
 
-export const catalogItemRelations = {
-    sources: { with: { publisherSource: true } },
-} as const
+export const catalogItemRelations = { sources: { with: { publisherSource: true } } } as const
 
-type CatalogRow = typeof catalogItems.$inferSelect & {
-    sources: (typeof itemSources.$inferSelect & {
-        publisherSource: typeof publisherSources.$inferSelect | null
-    })[]
+type PublisherProjection = Pick<
+    typeof publisherSources.$inferSelect,
+    'id' | 'providerKey' | 'externalId' | 'canonicalUrl' | 'name' | 'image' | 'providerVerified'
+>
+type CatalogSourceProjection = Pick<
+    typeof itemSources.$inferSelect,
+    | 'id'
+    | 'providerKey'
+    | 'externalId'
+    | 'canonicalUrl'
+    | 'displayName'
+    | 'image'
+    | 'price'
+    | 'popularityCount'
+    | 'nsfw'
+    | 'mappedCategory'
+    | 'primary'
+    | 'availability'
+    | 'syncState'
+> & {
+    metadata?: Record<string, unknown> | null
+    forks?: number | null
+    version?: string | null
+    contributorsJson?: string | null
+    publisherSource: PublisherProjection | null
 }
+type CatalogRow = Pick<
+    typeof catalogItems.$inferSelect,
+    'id' | 'createdAt' | 'updatedAt' | 'displayNameOverride' | 'categoryOverride'
+> & { sources: CatalogSourceProjection[] }
 
-export const projectCatalogItem = (item: CatalogRow): CatalogItemView => {
-    const source = item.sources.find((candidate) => candidate.primary)
-    const publisher = source?.publisherSource
-    const metadata = source?.metadata ?? {}
-    const contributors = Array.isArray(metadata.contributors)
-        ? metadata.contributors.flatMap((value: unknown) => {
-              if (
-                  !value ||
-                  typeof value !== 'object' ||
-                  !('name' in value) ||
-                  typeof value.name !== 'string'
-              )
-                  return []
-              return [
+const parseContributors = (raw: unknown) => {
+    let parsed: unknown = raw
+    if (typeof raw === 'string') {
+        try {
+            parsed = JSON.parse(raw)
+        } catch {
+            return undefined
+        }
+    }
+    if (!Array.isArray(parsed)) return undefined
+    return parsed.flatMap((v: unknown) =>
+        v && typeof v === 'object' && 'name' in v && typeof v.name === 'string'
+            ? [
                   {
-                      name: value.name,
-                      ...('avatarUrl' in value && typeof value.avatarUrl === 'string'
-                          ? { avatarUrl: value.avatarUrl }
+                      name: v.name,
+                      ...('avatarUrl' in v && typeof v.avatarUrl === 'string'
+                          ? { avatarUrl: v.avatarUrl }
                           : {}),
                   },
               ]
-          })
-        : undefined
+            : [],
+    )
+}
+
+export const projectCatalogItem = (item: CatalogRow): CatalogItemView => {
+    const s = item.sources.find((c) => c.primary)
+    const p = s?.publisherSource
+    const meta = s?.metadata ?? undefined
     return {
         id: item.id,
         createdAt: item.createdAt.toISOString(),
         updatedAt: item.updatedAt.toISOString(),
-        name: item.displayNameOverride ?? source?.displayName ?? item.id,
+        name: item.displayNameOverride ?? s?.displayName ?? item.id,
         displayNameOverride: item.displayNameOverride,
         category: resolveEffectiveCategory({
             catalogOverride: item.categoryOverride,
-            primarySourceCategory: source?.mappedCategory,
+            primarySourceCategory: s?.mappedCategory,
         }),
-        image: source?.image ?? null,
-        nsfw: source?.nsfw ?? false,
-        primarySource: source
+        image: s?.image ?? null,
+        nsfw: s?.nsfw ?? false,
+        primarySource: s
             ? {
-                  id: source.id,
-                  providerKey: source.providerKey,
-                  externalId: source.externalId,
-                  canonicalUrl: source.canonicalUrl,
-                  availability: source.availability,
-                  syncState: source.syncState,
-                  price: source.price,
-                  popularityCount: source.popularityCount,
-                  publisher: publisher
+                  id: s.id,
+                  providerKey: s.providerKey,
+                  externalId: s.externalId,
+                  canonicalUrl: s.canonicalUrl,
+                  availability: s.availability,
+                  syncState: s.syncState,
+                  price: s.price,
+                  popularityCount: s.popularityCount,
+                  publisher: p
                       ? {
-                            id: publisher.id,
-                            providerKey: publisher.providerKey,
-                            externalId: publisher.externalId,
-                            canonicalUrl: publisher.canonicalUrl,
-                            name: publisher.name,
-                            image: publisher.image,
-                            providerVerified: publisher.providerVerified,
+                            id: p.id,
+                            providerKey: p.providerKey,
+                            externalId: p.externalId,
+                            canonicalUrl: p.canonicalUrl,
+                            name: p.name,
+                            image: p.image,
+                            providerVerified: p.providerVerified,
                         }
                       : null,
-                  forks: typeof metadata.forks === 'number' ? metadata.forks : undefined,
-                  version: typeof metadata.version === 'string' ? metadata.version : undefined,
-                  contributors,
+                  forks:
+                      typeof s.forks === 'number'
+                          ? s.forks
+                          : typeof meta?.forks === 'number'
+                            ? meta.forks
+                            : undefined,
+                  version:
+                      typeof s.version === 'string'
+                          ? s.version
+                          : typeof meta?.version === 'string'
+                            ? meta.version
+                            : undefined,
+                  contributors: parseContributors(s.contributorsJson ?? meta?.contributors),
               }
             : null,
     }
 }
 
+const findCatalogItem = (db: AppDatabase, id: string) =>
+    db.query.catalogItems.findFirst({ where: { id: { eq: id } }, with: catalogItemRelations })
+
 export const queryCatalogItem = async (db: AppDatabase, id: string) => {
-    const item = await db.query.catalogItems.findFirst({
-        where: { id: { eq: id } },
-        with: catalogItemRelations,
-    })
+    const item = await findCatalogItem(db, id)
     return item ? projectCatalogItem(item) : null
 }
 
@@ -96,10 +134,7 @@ export const queryAdminCatalogItem = async (
     db: AppDatabase,
     id: string,
 ): Promise<AdminCatalogItemView | null> => {
-    const item = await db.query.catalogItems.findFirst({
-        where: { id: { eq: id } },
-        with: catalogItemRelations,
-    })
+    const item = await findCatalogItem(db, id)
     return item
         ? {
               ...projectCatalogItem(item),
@@ -108,6 +143,9 @@ export const queryAdminCatalogItem = async (
           }
         : null
 }
+
+const ftsTrigramMatch = (query: string) =>
+    sql`${catalogItems.id} IN (SELECT item_id FROM catalog_items_fts WHERE catalog_items_fts MATCH ${`"${query.replaceAll('"', '""')}"`})`
 
 export const queryCatalogItems = async (
     db: AppDatabase,
@@ -130,53 +168,98 @@ export const queryCatalogItems = async (
     const offset = (page - 1) * input.limit
     const query = input.q?.trim()
     const category = sql<ItemCategory>`coalesce(${catalogItems.categoryOverride}, ${itemSources.mappedCategory}, 'other')`
-    const visibleAvatarEntries = db
-        .select({ count: count() })
-        .from(setupEntries)
-        .innerJoin(setups, eq(setups.id, setupEntries.setupId))
-        .innerJoin(users, eq(users.id, setups.userId))
-        .where(
-            and(
-                eq(setupEntries.itemId, catalogItems.id),
-                sql`coalesce(${setupEntries.categoryOverride}, ${catalogItems.categoryOverride}, ${itemSources.mappedCategory}, 'other') = 'avatar'`,
-                or(eq(users.banned, false), isNull(users.banned)),
-                input.ownerId
-                    ? eq(setups.userId, input.ownerId)
-                    : and(eq(setups.public, true), isNull(setups.hidAt)),
-            ),
-        )
-    const visibleAvatarCount = sql<number>`(${visibleAvatarEntries})`
-    const ownerEntries = db
-        .select({ count: count() })
-        .from(setupEntries)
-        .innerJoin(setups, eq(setups.id, setupEntries.setupId))
-        .where(
-            and(
-                eq(setupEntries.itemId, catalogItems.id),
+    const needsAvatarCounts = Boolean(
+        input.ownerId || input.publicAvatars || input.orderBy === 'popular',
+    )
+    const needsOwnerCounts = Boolean(input.suggestedByOwnerId)
+
+    const avatarCountsCte = db.$with('avatar_counts').as(
+        db
+            .select({ itemId: setupEntries.itemId, cnt: count().as('cnt') })
+            .from(setupEntries)
+            .innerJoin(setups, eq(setups.id, setupEntries.setupId))
+            .innerJoin(users, eq(users.id, setups.userId))
+            .innerJoin(catalogItems, eq(catalogItems.id, setupEntries.itemId))
+            .innerJoin(
+                itemSources,
+                and(eq(itemSources.itemId, catalogItems.id), eq(itemSources.primary, true)),
+            )
+            .where(
+                and(
+                    sql`coalesce(${setupEntries.categoryOverride}, ${catalogItems.categoryOverride}, ${itemSources.mappedCategory}, 'other') = 'avatar'`,
+                    or(eq(users.banned, false), isNull(users.banned)),
+                    input.ownerId
+                        ? eq(setups.userId, input.ownerId)
+                        : and(eq(setups.public, true), isNull(setups.hidAt)),
+                ),
+            )
+            .groupBy(setupEntries.itemId),
+    )
+    const ownerCountsCte = db.$with('owner_counts').as(
+        db
+            .select({ itemId: setupEntries.itemId, cnt: count().as('cnt') })
+            .from(setupEntries)
+            .innerJoin(setups, eq(setups.id, setupEntries.setupId))
+            .where(
                 input.suggestedByOwnerId ? eq(setups.userId, input.suggestedByOwnerId) : undefined,
-            ),
-        )
-    const ownerEntryCount = sql<number>`(${ownerEntries})`
+            )
+            .groupBy(setupEntries.itemId),
+    )
+
+    const effectiveName = sql`coalesce(${catalogItems.displayNameOverride}, ${itemSources.displayName})`
     const ordering = query
-        ? sql<number>`case
-              when coalesce(${catalogItems.displayNameOverride}, ${itemSources.displayName}) = ${query} then 0
-              when ${searchText(sql`coalesce(${catalogItems.displayNameOverride}, ${itemSources.displayName})`, query, 'starts_with')} then 1
-              when ${publisherSources.name} = ${query} then 2
-              when ${searchText(publisherSources.name, query, 'starts_with')} then 3
-              else 4
-          end`
+        ? sql<number>`case when ${effectiveName} = ${query} then 0 when ${searchText(effectiveName, query, 'starts_with')} then 1 when ${publisherSources.name} = ${query} then 2 when ${searchText(publisherSources.name, query, 'starts_with')} then 3 else 4 end`
         : input.suggestedByOwnerId
-          ? ownerEntryCount
+          ? sql<number>`coalesce(${ownerCountsCte.cnt}, 0)`
           : input.orderBy === 'name'
-            ? sql`coalesce(${catalogItems.displayNameOverride}, ${itemSources.displayName})`
+            ? effectiveName
             : input.orderBy === 'popular'
-              ? visibleAvatarCount
+              ? sql<number>`coalesce(${avatarCountsCte.cnt}, 0)`
               : catalogItems.createdAt
-    const data = await db
+
+    const ctes = [
+        ...(needsAvatarCounts ? [avatarCountsCte] : []),
+        ...(needsOwnerCounts ? [ownerCountsCte] : []),
+    ]
+    const baseQuery = (ctes.length ? db.with(...ctes) : db)
         .select({
-            item: catalogItems,
-            source: itemSources,
-            publisher: publisherSources,
+            item: {
+                id: catalogItems.id,
+                createdAt: catalogItems.createdAt,
+                updatedAt: catalogItems.updatedAt,
+                displayNameOverride: catalogItems.displayNameOverride,
+                categoryOverride: catalogItems.categoryOverride,
+                categoryOverrideOrigin: catalogItems.categoryOverrideOrigin,
+            },
+            source: {
+                id: itemSources.id,
+                providerKey: itemSources.providerKey,
+                externalId: itemSources.externalId,
+                canonicalUrl: itemSources.canonicalUrl,
+                displayName: itemSources.displayName,
+                image: itemSources.image,
+                price: itemSources.price,
+                popularityCount: itemSources.popularityCount,
+                nsfw: itemSources.nsfw,
+                mappedCategory: itemSources.mappedCategory,
+                primary: itemSources.primary,
+                availability: itemSources.availability,
+                syncState: itemSources.syncState,
+                forks: sql<number | null>`json_extract(${itemSources.metadata}, '$.forks')`,
+                version: sql<string | null>`json_extract(${itemSources.metadata}, '$.version')`,
+                contributorsJson: sql<
+                    string | null
+                >`json_extract(${itemSources.metadata}, '$.contributors')`,
+            },
+            publisher: {
+                id: publisherSources.id,
+                providerKey: publisherSources.providerKey,
+                externalId: publisherSources.externalId,
+                canonicalUrl: publisherSources.canonicalUrl,
+                name: publisherSources.name,
+                image: publisherSources.image,
+                providerVerified: publisherSources.providerVerified,
+            },
             total: sql<number>`count(*) over()`,
         })
         .from(catalogItems)
@@ -185,15 +268,29 @@ export const queryCatalogItems = async (
             and(eq(itemSources.itemId, catalogItems.id), eq(itemSources.primary, true)),
         )
         .leftJoin(publisherSources, eq(publisherSources.id, itemSources.publisherSourceId))
+
+    const withAvatarJoin =
+        input.ownerId || input.publicAvatars
+            ? baseQuery.innerJoin(avatarCountsCte, eq(avatarCountsCte.itemId, catalogItems.id))
+            : needsAvatarCounts
+              ? baseQuery.leftJoin(avatarCountsCte, eq(avatarCountsCte.itemId, catalogItems.id))
+              : baseQuery
+    const withAllJoins = needsOwnerCounts
+        ? withAvatarJoin.innerJoin(ownerCountsCte, eq(ownerCountsCte.itemId, catalogItems.id))
+        : withAvatarJoin
+
+    const data = await withAllJoins
         .where(
             and(
                 query
-                    ? or(
-                          searchText(itemSources.displayName, query),
-                          searchText(catalogItems.displayNameOverride, query),
-                          searchText(publisherSources.name, query),
-                          searchText(itemSources.metadata, query),
-                      )
+                    ? query.length >= 3
+                        ? ftsTrigramMatch(query)
+                        : or(
+                              searchText(itemSources.displayName, query),
+                              searchText(catalogItems.displayNameOverride, query),
+                              searchText(publisherSources.name, query),
+                              searchText(itemSources.metadata, query),
+                          )
                     : undefined,
                 input.category?.length && !input.ownerId && !input.publicAvatars
                     ? inArray(category, input.category)
@@ -202,28 +299,30 @@ export const queryCatalogItems = async (
                 input.availability?.length
                     ? inArray(itemSources.availability, input.availability)
                     : undefined,
-                input.ownerId || input.publicAvatars ? sql`${visibleAvatarCount} > 0` : undefined,
-                input.suggestedByOwnerId ? sql`${ownerEntryCount} > 0` : undefined,
                 input.manualCategoryOverride
                     ? eq(catalogItems.categoryOverrideOrigin, 'manual')
                     : undefined,
             ),
         )
         .orderBy(
-            query ? asc(ordering) : input.sort === 'asc' ? asc(ordering) : desc(ordering),
+            query || input.sort === 'asc' ? asc(ordering) : desc(ordering),
             ...(query ? [desc(itemSources.popularityCount)] : []),
             asc(catalogItems.id),
         )
         .limit(input.limit)
         .offset(offset)
-    const total = data[0]?.total ?? 0
+
     return {
-        data: data.map((row) =>
-            projectCatalogItem({
+        data: data.map((row) => ({
+            ...projectCatalogItem({
                 ...row.item,
-                sources: [{ ...row.source, publisherSource: row.publisher }],
+                sources: [
+                    { ...row.source, publisherSource: row.publisher?.id ? row.publisher : null },
+                ],
             }),
-        ),
-        pagination: createPagination(total, page, input.limit, offset),
+            manualCategoryOverride:
+                row.item.categoryOverrideOrigin === 'manual' ? row.item.categoryOverride : null,
+        })),
+        pagination: createPagination(data[0]?.total ?? 0, page, input.limit, offset),
     }
 }

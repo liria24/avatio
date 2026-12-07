@@ -1,7 +1,6 @@
 export type SetupEntranceTab = 'latest' | 'owned' | 'bookmarked'
 export type SetupEntranceBatch = { delay: number; appended: boolean }
 
-// Owned by one index page instance; taking an assignment survives Masonry remounts.
 export function useSetupEntrance() {
     const tabs = Object.fromEntries(
         (['latest', 'owned', 'bookmarked'] as const).map((tab) => [

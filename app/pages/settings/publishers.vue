@@ -17,7 +17,6 @@ interface Ownership {
         image: string | null
     }
 }
-
 interface Challenge {
     id: string
     code: string
@@ -25,7 +24,7 @@ interface Challenge {
 }
 
 const { locale, t } = useI18n()
-const toast = useToast()
+const toast = useActionToast()
 const challenge = ref<Challenge | null>(null)
 const removing = ref(false)
 const modalVerify = ref(false)
@@ -35,73 +34,61 @@ const { data: ownerships, refresh } = await useFetch<Ownership[]>('/api/me/publi
     default: () => [],
 })
 
-const createChallenge = async (url: string) => {
+const runAction = async (fn: () => Promise<void>, errMsg: string, log: string) => {
     try {
-        challenge.value = await $fetch<Challenge>('/api/publisher-verification-challenges', {
-            method: 'POST',
-            body: { url },
-        })
+        await fn()
     } catch (error) {
-        console.error('Failed to create publisher verification challenge:', error)
-        toast.add({
-            icon: 'mingcute:close-line',
-            title: t('settings.publisher.toast.challengeFailed'),
-            color: 'error',
-        })
-    }
-}
-
-const verify = async (url: string) => {
-    if (!challenge.value) return
-    try {
-        await $fetch(`/api/publisher-verification-challenges/${challenge.value.id}/verify`, {
-            method: 'POST',
-            body: { url },
-        })
-        await refresh()
-        modalVerify.value = false
-        toast.add({
-            icon: 'mingcute:check-line',
-            title: t('settings.publisher.toast.verified'),
-            color: 'success',
-        })
-    } catch (error) {
-        console.error('Failed to verify publisher:', error)
-        toast.add({
-            icon: 'mingcute:close-line',
-            title: t('settings.publisher.toast.verifyFailed'),
-            color: 'error',
-        })
+        console.error(log, error)
+        toast.error(t(errMsg))
     }
 }
 
 const verificationForm = useForm({
     defaultValues: { url: '' },
     validators: [{ triggers: ['change'], run: z.object({ url: z.url() }) }],
-    onSubmit: ({ value }) => (challenge.value ? verify(value.url) : createChallenge(value.url)),
+    onSubmit: ({ value }) =>
+        challenge.value
+            ? runAction(
+                  async () => {
+                      await $fetch(
+                          `/api/publisher-verification-challenges/${challenge.value!.id}/verify`,
+                          { method: 'POST', body: { url: value.url } },
+                      )
+                      await refresh()
+                      modalVerify.value = false
+                      toast.success(t('settings.publisher.toast.verified'))
+                  },
+                  'settings.publisher.toast.verifyFailed',
+                  'Failed to verify publisher:',
+              )
+            : runAction(
+                  async () => {
+                      challenge.value = await $fetch<Challenge>(
+                          '/api/publisher-verification-challenges',
+                          { method: 'POST', body: { url: value.url } },
+                      )
+                  },
+                  'settings.publisher.toast.challengeFailed',
+                  'Failed to create publisher verification challenge:',
+              ),
 })
 
 const removeOwnership = async () => {
     if (!pendingRemoval.value) return
     removing.value = true
     try {
-        await $fetch(`/api/me/publisher-ownerships/${pendingRemoval.value.id}`, {
-            method: 'DELETE',
-        })
-        await refresh()
-        pendingRemoval.value = null
-        toast.add({
-            icon: 'mingcute:check-line',
-            title: t('settings.publisher.toast.unverified'),
-            color: 'success',
-        })
-    } catch (error) {
-        console.error('Failed to remove publisher ownership:', error)
-        toast.add({
-            icon: 'mingcute:close-line',
-            title: t('settings.publisher.toast.unverifyFailed'),
-            color: 'error',
-        })
+        await runAction(
+            async () => {
+                await $fetch(`/api/me/publisher-ownerships/${pendingRemoval.value!.id}`, {
+                    method: 'DELETE',
+                })
+                await refresh()
+                pendingRemoval.value = null
+                toast.success(t('settings.publisher.toast.unverified'))
+            },
+            'settings.publisher.toast.unverifyFailed',
+            'Failed to remove publisher ownership:',
+        )
     } finally {
         removing.value = false
     }
@@ -112,7 +99,6 @@ watch(modalVerify, (open) => {
     verificationForm.reset({ url: '' })
     challenge.value = null
 })
-
 useSeo({ title: t('settings.title'), description: t('settings.description') })
 </script>
 
@@ -142,14 +128,13 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
                             />
                         </UFormField>
                     </verificationForm.Field>
-
                     <verificationForm.Subscribe
                         v-slot="formState"
                         :selector="
-                            (state) => ({
-                                canSubmit: state.canSubmit,
-                                isSubmitting: state.isSubmitting,
-                                url: state.values.url,
+                            (s) => ({
+                                canSubmit: s.canSubmit,
+                                isSubmitting: s.isSubmitting,
+                                url: s.values.url,
                             })
                         "
                     >
@@ -162,7 +147,6 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
                             color="neutral"
                             block
                         />
-
                         <template v-else>
                             <UFormField :label="$t('settings.publisher.step2')">
                                 <div class="flex flex-col gap-2 pt-2">
@@ -184,7 +168,6 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
                                     />
                                 </div>
                             </UFormField>
-
                             <UButton
                                 type="submit"
                                 :loading="formState.isSubmitting"
@@ -203,7 +186,6 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
             <p v-if="!ownerships.length" class="text-muted self-center py-2 text-sm leading-none">
                 {{ $t('settings.publisher.none') }}
             </p>
-
             <div
                 v-for="ownership in ownerships"
                 :key="ownership.id"
@@ -236,7 +218,6 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
                         class="text-muted"
                     />
                 </ULink>
-
                 <NuxtTime
                     :datetime="ownership.verifiedAt"
                     date-style="medium"
@@ -252,7 +233,6 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
                     @click="pendingRemoval = ownership"
                 />
             </div>
-
             <UButton
                 icon="mingcute:add-line"
                 :label="$t('settings.publisher.newPublisher')"

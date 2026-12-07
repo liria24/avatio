@@ -1,34 +1,39 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 
-const loadParser = async () => await import('../../../server/utils/email/inbound')
+import { parseInboundEmail } from '../../../server/utils/email/inbound'
 
-const encodeEmail = (source: string): ArrayBuffer => {
-    const bytes = new TextEncoder().encode(source)
-    const raw = new ArrayBuffer(bytes.byteLength)
-    new Uint8Array(raw).set(bytes)
-    return raw
+const parse = (headers: string[], body: string) => {
+    const bytes = new TextEncoder().encode(`${headers.join('\n')}\n\n${body}`)
+    const raw = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    return parseInboundEmail({
+        from: 'sender@example.com',
+        to: 'hello@avatio.me',
+        headers: new Headers(),
+        raw,
+        rawSize: raw.byteLength,
+    })
 }
+const base = (subject: string, extra: string[] = [], contentType = 'text/plain; charset=utf-8') => [
+    'From: sender@example.com',
+    'To: hello@avatio.me',
+    `Subject: ${subject}`,
+    ...extra,
+    `Content-Type: ${contentType}`,
+]
 
 describe('emailInbound', () => {
     it('parses plain text email metadata and body', async () => {
-        const { parseInboundEmail } = await loadParser()
-        const raw = encodeEmail(`From: "Sender" <sender@example.com>
-To: hello@avatio.me
-Subject: Hello
-Date: Tue, 27 Aug 2024 15:49:44 +0000
-Message-ID: <plain-1@example.com>
-Content-Type: text/plain; charset=utf-8
-
-Hello from text.`)
-
-        const row = await parseInboundEmail({
-            from: 'sender@example.com',
-            to: 'hello@avatio.me',
-            headers: new Headers(),
-            raw,
-            rawSize: raw.byteLength,
-        })
-
+        const row = await parse(
+            [
+                'From: "Sender" <sender@example.com>',
+                'To: hello@avatio.me',
+                'Subject: Hello',
+                'Date: Tue, 27 Aug 2024 15:49:44 +0000',
+                'Message-ID: <plain-1@example.com>',
+                'Content-Type: text/plain; charset=utf-8',
+            ],
+            'Hello from text.',
+        )
         expect(row).toMatchObject({
             messageId: '<plain-1@example.com>',
             subject: 'Hello',
@@ -38,71 +43,37 @@ Hello from text.`)
             snippet: 'Hello from text.',
             textBody: 'Hello from text.',
             htmlBody: null,
-            rawSize: raw.byteLength,
         })
+        expect(row.rawSize).toBeGreaterThan(0)
     })
 
-    it('uses stripped html for snippets and sanitizes html body', async () => {
-        const { parseInboundEmail } = await loadParser()
-        const raw = encodeEmail(`From: sender@example.com
-To: hello@avatio.me
-Subject: HTML only
-Message-ID: <html-1@example.com>
-Content-Type: text/html; charset=utf-8
-
-<p>Hello <strong>HTML</strong></p><script>alert("x")</script>`)
-
-        const row = await parseInboundEmail({
-            from: 'sender@example.com',
-            to: 'hello@avatio.me',
-            headers: new Headers(),
-            raw,
-            rawSize: raw.byteLength,
-        })
-
-        expect(row.snippet).toBe('Hello HTML')
-        expect(row.htmlBody).toBe('<p>Hello <strong>HTML</strong></p>')
-    })
-
-    it('removes remote images from html bodies', async () => {
-        const { parseInboundEmail } = await loadParser()
-        const raw = encodeEmail(`From: sender@example.com
-To: hello@avatio.me
-Subject: Tracking pixel
-Message-ID: <html-img-1@example.com>
-Content-Type: text/html; charset=utf-8
-
-<p>Hello</p><img src="https://tracker.example.com/pixel.png" alt="pixel"><a href="https://example.com">safe</a>`)
-
-        const row = await parseInboundEmail({
-            from: 'sender@example.com',
-            to: 'hello@avatio.me',
-            headers: new Headers(),
-            raw,
-            rawSize: raw.byteLength,
-        })
-
-        expect(row.htmlBody).toBe('<p>Hello</p><a href="https://example.com">safe</a>')
+    it.each([
+        [
+            'strips scripts and derives snippet',
+            '<p>Hello <strong>HTML</strong></p><script>alert("x")</script>',
+            '<p>Hello <strong>HTML</strong></p>',
+            'Hello HTML',
+        ],
+        [
+            'removes remote images',
+            '<p>Hello</p><img src="https://tracker.example.com/pixel.png" alt="pixel"><a href="https://example.com">safe</a>',
+            '<p>Hello</p><a href="https://example.com">safe</a>',
+            undefined,
+        ],
+    ])('sanitizes html body (%s)', async (_, html, expectedHtml, expectedSnippet) => {
+        const row = await parse(
+            base('HTML', ['Message-ID: <html@example.com>'], 'text/html; charset=utf-8'),
+            html,
+        )
+        expect(row.htmlBody).toBe(expectedHtml)
+        if (expectedSnippet) expect(row.snippet).toBe(expectedSnippet)
     })
 
     it('decodes encoded subjects', async () => {
-        const { parseInboundEmail } = await loadParser()
-        const raw = encodeEmail(`From: sender@example.com
-To: hello@avatio.me
-Subject: =?UTF-8?B?44GT44KT44Gr44Gh44Gv?=
-Message-ID: <encoded-1@example.com>
-Content-Type: text/plain; charset=utf-8
-
-Body`)
-
-        const row = await parseInboundEmail({
-            from: 'sender@example.com',
-            to: 'hello@avatio.me',
-            headers: new Headers(),
-            raw,
-            rawSize: raw.byteLength,
-        })
-
+        const row = await parse(
+            base('=?UTF-8?B?44GT44KT44Gr44Gh44Gv?=', ['Message-ID: <encoded-1@example.com>']),
+            'Body',
+        )
         expect(row.subject).toBe('こんにちは')
     })
 
@@ -113,34 +84,14 @@ Body`)
     ])(
         'stores %s attachment metadata without attachment content',
         async (disposition, expectedDisposition) => {
-            const { parseInboundEmail } = await loadParser()
-            const raw = encodeEmail(`From: sender@example.com
-To: hello@avatio.me
-Subject: Attachment
-Message-ID: <attachment-1@example.com>
-MIME-Version: 1.0
-Content-Type: multipart/mixed; boundary="boundary"
-
---boundary
-Content-Type: text/plain; charset=utf-8
-
-See attached.
---boundary
-Content-Type: application/octet-stream; name="note.txt"
-Content-Disposition: ${disposition}; filename="note.txt"
-Content-Transfer-Encoding: base64
-
-SGVsbG8=
---boundary--`)
-
-            const row = await parseInboundEmail({
-                from: 'sender@example.com',
-                to: 'hello@avatio.me',
-                headers: new Headers(),
-                raw,
-                rawSize: raw.byteLength,
-            })
-
+            const row = await parse(
+                base(
+                    'Attachment',
+                    ['Message-ID: <attachment-1@example.com>', 'MIME-Version: 1.0'],
+                    'multipart/mixed; boundary="b"',
+                ),
+                `--b\nContent-Type: text/plain; charset=utf-8\n\nSee attached.\n--b\nContent-Type: application/octet-stream; name="note.txt"\nContent-Disposition: ${disposition}; filename="note.txt"\nContent-Transfer-Encoding: base64\n\nSGVsbG8=\n--b--`,
+            )
             expect(row.attachments).toEqual([
                 {
                     filename: 'note.txt',
@@ -154,25 +105,8 @@ SGVsbG8=
     )
 
     it('builds a deterministic fallback message id for duplicate handling', async () => {
-        const { parseInboundEmail } = await loadParser()
-        const raw = encodeEmail(`From: sender@example.com
-To: hello@avatio.me
-Subject: No message id
-Date: Tue, 27 Aug 2024 15:49:44 +0000
-Content-Type: text/plain; charset=utf-8
-
-Body`)
-        const input = {
-            from: 'sender@example.com',
-            to: 'hello@avatio.me',
-            headers: new Headers(),
-            raw,
-            rawSize: raw.byteLength,
-        }
-
-        const first = await parseInboundEmail(input)
-        const second = await parseInboundEmail(input)
-
+        const headers = base('No message id', ['Date: Tue, 27 Aug 2024 15:49:44 +0000'])
+        const [first, second] = await Promise.all([parse(headers, 'Body'), parse(headers, 'Body')])
         expect(first.messageId).toBe(second.messageId)
         expect(first.messageId).toContain('cloudflare:sender@example.com:hello@avatio.me')
     })

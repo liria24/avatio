@@ -1,14 +1,8 @@
 import { parseURL } from 'ufo'
 
 export const useLinkAttributes = (url: string) => {
-    const { links } = useAppConfig()
-
-    const parsed = parseURL(url)
-    if (!parsed.host) return { label: null, icon: 'mingcute:link-fill', iconSize: 20 }
-
-    const host = parsed.host.toLowerCase()
-    const mapping = links.find((link) => link.pattern.test(host))
-
+    const host = parseURL(url).host?.toLowerCase()
+    const mapping = host ? useAppConfig().links.find((link) => link.pattern.test(host)) : undefined
     return {
         label: mapping?.label || null,
         icon: mapping?.icon || 'mingcute:link-fill',

@@ -56,27 +56,22 @@ export default authedSessionEventHandler(
         const movedImages = await Promise.all(
             content.images.map(async (sourceUrl) => {
                 const metadata = content.imageMetadata?.[sourceUrl]
-                if (!metadata || !isUserSetupImageKey(metadata.objectKey, session.user.id))
+                const ext =
+                    metadata && isUserSetupImageKey(metadata.objectKey, session.user.id)
+                        ? metadata.objectKey.match(imageExtensionPattern)?.[1]?.toLowerCase()
+                        : undefined
+                if (!metadata || !ext)
                     throw serverError.badRequest({ responseMessage: 'Invalid image key.' })
-                const extension = metadata.objectKey
-                    .match(imageExtensionPattern)?.[1]
-                    ?.toLowerCase()
-                if (!extension)
-                    throw serverError.badRequest({ responseMessage: 'Invalid image key.' })
-
-                const objectKey = `setup/${target.user.id}/${nanoid(16)}.${extension}`
+                const objectKey = `setup/${target.user.id}/${nanoid(16)}.${ext}`
                 await storage.copy(metadata.objectKey, objectKey)
-                return {
-                    url: await storage.url(objectKey),
-                    metadata: { ...metadata, objectKey },
-                }
+                return { url: await storage.url(objectKey), metadata: { ...metadata, objectKey } }
             }),
         )
         const movedContent = setupDraftContentSchema.parse({
             ...content,
-            images: movedImages.map(({ url }) => url),
+            images: movedImages.map((i) => i.url),
             imageMetadata: movedImages.length
-                ? Object.fromEntries(movedImages.map(({ url, metadata }) => [url, metadata]))
+                ? Object.fromEntries(movedImages.map((i) => [i.url, i.metadata]))
                 : undefined,
         })
         const revision = expectedRevision + 1

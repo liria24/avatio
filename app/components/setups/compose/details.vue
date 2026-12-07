@@ -4,10 +4,15 @@ const { data: sessions, load: loadSessions } = useDeviceSessions()
 const { form, editingSetupId, imageUploading, switchingAccount, switchPostingAccount } =
     useSetupCompose()
 const open = ref(false)
-
-watch(open, async (value) => {
-    if (value) await loadSessions()
-})
+watch(open, (v) => v && void loadSessions())
+const accountMenuItems = computed(() =>
+    (sessions.value ?? []).map((s) => ({
+        label: s.user.name,
+        disabled: switchingAccount.value || s.user.id === user.value?.id,
+        avatar: { src: s.user.image || undefined, alt: s.user.name, icon: 'mingcute:user-3-fill' },
+        onSelect: () => switchPostingAccount(s),
+    })),
+)
 </script>
 
 <template>
@@ -15,21 +20,7 @@ watch(open, async (value) => {
         <SetupsComposeEditingSetup v-if="editingSetupId" :setup-id="editingSetupId" />
 
         <div class="flex items-center gap-4">
-            <UDropdownMenu
-                v-model:open="open"
-                :items="[
-                    ...(sessions?.map((s) => ({
-                        label: s.user.name,
-                        disabled: switchingAccount || s.user.id === user?.id,
-                        avatar: {
-                            src: s.user.image || undefined,
-                            alt: s.user.name,
-                            icon: 'mingcute:user-3-fill',
-                        },
-                        onSelect: () => switchPostingAccount(s),
-                    })) || []),
-                ]"
-            >
+            <UDropdownMenu v-model:open="open" :items="accountMenuItems">
                 <button
                     type="button"
                     :aria-label="$t('header.menu.switchAccount')"
@@ -95,7 +86,7 @@ watch(open, async (value) => {
                 color="neutral"
                 :ui="{ description: 'text-xs mt-1' }"
                 class="mt-auto"
-                @update:model-value="(value) => field.handleChange(!value)"
+                @update:model-value="(v) => field.handleChange(!v)"
             />
         </form.Field>
     </div>

@@ -1,12 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import { getFingerprint } from '../../../server/utils/fingerprint'
 
-const mockUseEvent = vi.fn().mockReturnValue({})
-const mockGetHeaders = vi.fn()
-const mockGetRequestIP = vi.fn()
-
-vi.stubGlobal('useEvent', mockUseEvent)
+const [mockGetHeaders, mockGetRequestIP] = [vi.fn(), vi.fn()]
+vi.stubGlobal('useEvent', vi.fn().mockReturnValue({}))
 vi.stubGlobal('getHeaders', mockGetHeaders)
 vi.stubGlobal('getRequestIP', mockGetRequestIP)
 
@@ -16,34 +13,21 @@ describe('getFingerprint', () => {
         mockGetRequestIP.mockReturnValue('127.0.0.1')
     })
 
-    it('returns the same hash for the same IP and user-agent', async () => {
+    it('hashes IP and user-agent deterministically, differentiates changes, and defaults missing UA to unknown', async () => {
         expect(await getFingerprint()).toBe(await getFingerprint())
-    })
-
-    it('returns different hashes for different IPs', async () => {
         mockGetRequestIP.mockReturnValueOnce('192.168.1.1')
-        const fp1 = await getFingerprint()
-
+        const ip1 = await getFingerprint()
         mockGetRequestIP.mockReturnValueOnce('10.0.0.1')
-        const fp2 = await getFingerprint()
+        expect(ip1).not.toBe(await getFingerprint())
 
-        expect(fp1).not.toBe(fp2)
-    })
-
-    it('returns different hashes for different user-agents', async () => {
         mockGetHeaders.mockReturnValueOnce({ 'user-agent': 'Chrome/120' })
-        const fp1 = await getFingerprint()
-
+        const ua1 = await getFingerprint()
         mockGetHeaders.mockReturnValueOnce({ 'user-agent': 'Firefox/121' })
-        const fp2 = await getFingerprint()
+        expect(ua1).not.toBe(await getFingerprint())
 
-        expect(fp1).not.toBe(fp2)
-    })
-
-    it('falls back to "unknown" when user-agent header is absent', async () => {
         mockGetHeaders.mockReturnValue({})
-        const fp = await getFingerprint()
+        const absent = await getFingerprint()
         mockGetHeaders.mockReturnValue({ 'user-agent': 'unknown' })
-        expect(fp).toBe(await getFingerprint())
+        expect(absent).toBe(await getFingerprint())
     })
 })

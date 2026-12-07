@@ -1,7 +1,8 @@
-import type { H3Event } from '@nuxt/nitro-server/h3'
+import type { CacheInvalidationInput } from '@avatio/core'
 import { and, eq, inArray, notInArray } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import { nanoid } from 'nanoid'
+import type { H3Event } from 'nitro/h3'
 import type { z } from 'zod'
 import {
     catalogItems,
@@ -17,14 +18,6 @@ import { createSetupPointStatements, updateSetupPointStatements } from './itemPo
 
 type CreateSetupInput = z.infer<typeof setupsInsertSchema>
 type UpdateSetupInput = z.infer<typeof setupsUpdateSchema>
-
-// D1 limits each statement (including statements in a batch) to 100 binds.
-// Pinned Drizzle binds 7 values per entry, and 3 per shapekey.
-const chunks = <T>(values: T[], size: number) =>
-    Array.from({ length: Math.ceil(values.length / size) }, (_, index) =>
-        values.slice(index * size, (index + 1) * size),
-    )
-
 interface SetupCommandContext {
     event: H3Event
     db: AppDatabase
@@ -32,13 +25,31 @@ interface SetupCommandContext {
     includeItemPoints?: boolean
 }
 
-const queryOwnerProjection = async (context: SetupCommandContext, id: string) => {
-    const projection = await querySetupProjection(
-        context.db,
-        id,
-        { userId: context.user.id, role: context.user.role },
-        context.includeItemPoints,
-    )
+// D1 limits each statement to 100 binds (7/entry -> 14, 3/shapekey -> 33).
+const pushChunks = <T>(
+    queries: BatchItem<'sqlite'>[],
+    rows: T[],
+    size: number,
+    build: (chunk: T[]) => BatchItem<'sqlite'>,
+) => {
+    for (let i = 0; i < rows.length; i += size) queries.push(build(rows.slice(i, i + size)))
+}
+
+const finishSetupMutation = async (
+    context: SetupCommandContext,
+    id: string,
+    resources: CacheInvalidationInput,
+    reason: string,
+) => {
+    const [, projection] = await Promise.all([
+        invalidateCacheResources(context.event, resources, reason),
+        querySetupProjection(
+            context.db,
+            id,
+            { userId: context.user.id, role: context.user.role },
+            context.includeItemPoints,
+        ),
+    ])
     if (!projection) throw serverError.internalServerError()
     return projection.setup
 }
@@ -68,15 +79,40 @@ const prepareEntries = async (
         note: item.note,
         unsupported: item.category === 'avatar' ? false : item.unsupported,
     }))
-    const shapekeys = input.items.flatMap((item, index) =>
-        (item.shapekeys ?? []).map((shapekey) => ({
-            setupEntryId: entries[index]!.id,
-            ...shapekey,
-        })),
-    )
-    if (new Set(entries.map(({ id }) => id)).size !== entries.length)
+    if (new Set(entries.map((e) => e.id)).size !== entries.length)
         throw serverError.badRequest({ responseMessage: 'Duplicate SetupEntry ID.' })
+    const shapekeys = input.items.flatMap((item, i) =>
+        (item.shapekeys ?? []).map((s) => ({ setupEntryId: entries[i]!.id, ...s })),
+    )
     return { entries, shapekeys }
+}
+
+const pushTagsAndCoauthors = (
+    queries: BatchItem<'sqlite'>[],
+    db: AppDatabase,
+    setupId: string,
+    input: Pick<UpdateSetupInput, 'tags' | 'coauthors'>,
+    replace: boolean,
+) => {
+    if (input.tags !== undefined) {
+        if (replace) queries.push(db.delete(setupTags).where(eq(setupTags.setupId, setupId)))
+        if (input.tags.length)
+            queries.push(
+                db.insert(setupTags).values(input.tags.map((t) => ({ setupId, tag: t.tag }))),
+            )
+    }
+    if (input.coauthors !== undefined) {
+        if (replace)
+            queries.push(db.delete(setupCoauthors).where(eq(setupCoauthors.setupId, setupId)))
+        if (input.coauthors.length)
+            queries.push(
+                db
+                    .insert(setupCoauthors)
+                    .values(
+                        input.coauthors.map((c) => ({ setupId, userId: c.userId, note: c.note })),
+                    ),
+            )
+    }
 }
 
 export const createSetup = async (
@@ -85,13 +121,15 @@ export const createSetup = async (
     setupId: string,
     idempotency: IdempotencyClaim,
 ): Promise<Setup> => {
-    const { event, db, user } = context
-    const imageData = await resolveSetupImageData(db, {
-        userId: user.id,
-        images: input.images,
-        imageMetadata: input.imageMetadata,
-    })
-    const { entries, shapekeys } = await prepareEntries(db, setupId, input)
+    const { db, user } = context
+    const [imageData, { entries, shapekeys }] = await Promise.all([
+        resolveSetupImageData(db, {
+            userId: user.id,
+            images: input.images,
+            imageMetadata: input.imageMetadata,
+        }),
+        prepareEntries(db, setupId, input),
+    ])
     const queries: BatchItem<'sqlite'>[] = [
         db.insert(setups).values({
             id: setupId,
@@ -102,42 +140,29 @@ export const createSetup = async (
             idempotencyRequestId: idempotency.id,
         }),
     ]
-
-    for (const rows of chunks(entries, 14)) queries.push(db.insert(setupEntries).values(rows))
-    for (const rows of chunks(shapekeys, 33))
-        queries.push(db.insert(setupEntryShapekeys).values(rows))
+    pushChunks(queries, entries, 14, (rows) => db.insert(setupEntries).values(rows))
+    pushChunks(queries, shapekeys, 33, (rows) => db.insert(setupEntryShapekeys).values(rows))
     if (imageData.length)
-        queries.push(
-            db.insert(setupImages).values(imageData.map((image) => ({ ...image, setupId }))),
-        )
+        queries.push(db.insert(setupImages).values(imageData.map((img) => ({ ...img, setupId }))))
     queries.push(
         ...createSetupPointStatements(
             db,
             setupId,
             input.points,
-            entries.map(({ id }) => id),
-            imageData.map(({ stableId }) => stableId),
+            entries.map((e) => e.id),
+            imageData.map((i) => i.stableId),
         ),
     )
-    if (input.tags?.length)
-        queries.push(
-            db.insert(setupTags).values(input.tags.map((tag) => ({ setupId, tag: tag.tag }))),
-        )
-    if (input.coauthors?.length)
-        queries.push(
-            db
-                .insert(setupCoauthors)
-                .values(input.coauthors.map((coauthor) => ({ setupId, ...coauthor }))),
-        )
+    pushTagsAndCoauthors(queries, db, setupId, input, false)
     queries.push(completeIdempotencyRequest(db, idempotency, { id: setupId }))
 
     await executeAppBatch(db, queries)
-    await invalidateCacheResources(
-        event,
+    return finishSetupMutation(
+        context,
+        setupId,
         { collections: [EDGE_CACHE_TAGS.popularAvatars, EDGE_CACHE_TAGS.setups] },
         'setup create',
     )
-    return queryOwnerProjection(context, setupId)
 }
 
 export const updateSetup = async (
@@ -145,7 +170,7 @@ export const updateSetup = async (
     id: string,
     input: UpdateSetupInput,
 ): Promise<Setup> => {
-    const { event, db, user } = context
+    const { db, user } = context
     const [existing] = await db
         .select({ userId: setups.userId })
         .from(setups)
@@ -156,28 +181,30 @@ export const updateSetup = async (
 
     const updateData: Partial<
         Pick<typeof setups.$inferInsert, 'public' | 'name' | 'description' | 'updatedAt'>
-    > = {}
-    if (input.public !== undefined) updateData.public = input.public
-    if (input.name !== undefined) updateData.name = input.name
-    if (input.description !== undefined) updateData.description = input.description
-
+    > = {
+        ...(input.public !== undefined && { public: input.public }),
+        ...(input.name !== undefined && { name: input.name }),
+        ...(input.description !== undefined && { description: input.description }),
+    }
     const hasRelationalChanges =
         input.items.length > 0 ||
         input.images !== undefined ||
         input.tags !== undefined ||
         input.coauthors !== undefined ||
         input.points !== undefined
-    const imageData =
+
+    const [imageData, { entries, shapekeys }] = await Promise.all([
         input.images === undefined
-            ? undefined
-            : await resolveSetupImageData(db, {
+            ? Promise.resolve(undefined)
+            : resolveSetupImageData(db, {
                   userId: user.id,
                   setupId: id,
                   images: input.images,
                   imageMetadata: input.imageMetadata,
-              })
-    const { entries, shapekeys } = await prepareEntries(db, id, input)
-    const entryIds = entries.map(({ id: entryId }) => entryId)
+              }),
+        prepareEntries(db, id, input),
+    ])
+    const entryIds = entries.map((e) => e.id)
     const claimedEntries = await db
         .select({ id: setupEntries.id, setupId: setupEntries.setupId })
         .from(setupEntries)
@@ -189,10 +216,10 @@ export const updateSetup = async (
         id,
         input.points,
         entryIds,
-        imageData?.map(({ stableId }) => stableId),
+        imageData?.map((i) => i.stableId),
     )
-    const queries: BatchItem<'sqlite'>[] = []
 
+    const queries: BatchItem<'sqlite'>[] = []
     if (Object.keys(updateData).length || hasRelationalChanges) {
         updateData.updatedAt = new Date()
         queries.push(
@@ -209,7 +236,7 @@ export const updateSetup = async (
             .delete(setupEntries)
             .where(and(eq(setupEntries.setupId, id), notInArray(setupEntries.id, entryIds))),
     )
-    const existingEntryIds = new Set(claimedEntries.map(({ id: entryId }) => entryId))
+    const existingEntryIds = new Set(claimedEntries.map((e) => e.id))
     for (const entry of entries)
         if (existingEntryIds.has(entry.id))
             queries.push(
@@ -218,78 +245,51 @@ export const updateSetup = async (
                     .set(entry)
                     .where(and(eq(setupEntries.id, entry.id), eq(setupEntries.setupId, id))),
             )
-    const newEntries = entries.filter(({ id: entryId }) => !existingEntryIds.has(entryId))
-    for (const rows of chunks(newEntries, 14)) queries.push(db.insert(setupEntries).values(rows))
+    pushChunks(
+        queries,
+        entries.filter((e) => !existingEntryIds.has(e.id)),
+        14,
+        (rows) => db.insert(setupEntries).values(rows),
+    )
     queries.push(
         db.delete(setupEntryShapekeys).where(inArray(setupEntryShapekeys.setupEntryId, entryIds)),
     )
-    for (const rows of chunks(shapekeys, 33))
-        queries.push(db.insert(setupEntryShapekeys).values(rows))
+    pushChunks(queries, shapekeys, 33, (rows) => db.insert(setupEntryShapekeys).values(rows))
 
     if (input.images !== undefined && imageData !== undefined) {
-        const retainedImageIds = imageData.flatMap((image) => (image.id ? [image.id] : []))
+        const retainedIds = imageData.flatMap((img) => (img.id ? [img.id] : []))
         queries.push(
-            retainedImageIds.length
-                ? db
-                      .delete(setupImages)
-                      .where(
-                          and(
-                              eq(setupImages.setupId, id),
-                              notInArray(setupImages.id, retainedImageIds),
-                          ),
-                      )
-                : db.delete(setupImages).where(eq(setupImages.setupId, id)),
+            db
+                .delete(setupImages)
+                .where(
+                    retainedIds.length
+                        ? and(eq(setupImages.setupId, id), notInArray(setupImages.id, retainedIds))
+                        : eq(setupImages.setupId, id),
+                ),
         )
-        for (const image of imageData)
-            if (image.id)
+        for (const img of imageData)
+            if (img.id)
                 queries.push(
                     db
                         .update(setupImages)
-                        .set({ stableId: image.stableId, position: image.position })
-                        .where(and(eq(setupImages.id, image.id), eq(setupImages.setupId, id))),
+                        .set({ stableId: img.stableId, position: img.position })
+                        .where(and(eq(setupImages.id, img.id), eq(setupImages.setupId, id))),
                 )
-        const newImages = imageData.filter((image) => !image.id)
+        const newImages = imageData.filter((img) => !img.id)
         if (newImages.length)
             queries.push(
-                db
-                    .insert(setupImages)
-                    .values(newImages.map((image) => ({ setupId: id, ...image }))),
+                db.insert(setupImages).values(newImages.map((img) => ({ setupId: id, ...img }))),
             )
     }
     queries.push(...pointStatements)
-    if (input.tags !== undefined) {
-        queries.push(db.delete(setupTags).where(eq(setupTags.setupId, id)))
-        if (input.tags.length)
-            queries.push(
-                db
-                    .insert(setupTags)
-                    .values(input.tags.map((tag) => ({ setupId: id, tag: tag.tag }))),
-            )
-    }
-    if (input.coauthors !== undefined) {
-        queries.push(db.delete(setupCoauthors).where(eq(setupCoauthors.setupId, id)))
-        if (input.coauthors.length)
-            queries.push(
-                db.insert(setupCoauthors).values(
-                    input.coauthors.map((coauthor) => ({
-                        setupId: id,
-                        userId: coauthor.userId,
-                        note: coauthor.note,
-                    })),
-                ),
-            )
-    }
+    pushTagsAndCoauthors(queries, db, id, input, true)
 
     const [updatedRows] = await executeAppBatch(db, queries)
     if (!(updatedRows as { id: string }[] | undefined)?.[0]) throw serverError.notFound()
-
-    await invalidateCacheResources(
-        event,
-        {
-            setups: [id],
-            collections: [EDGE_CACHE_TAGS.popularAvatars, EDGE_CACHE_TAGS.setups],
-        },
+    return finishSetupMutation(
+        context,
+        id,
+        { setups: [id], collections: [EDGE_CACHE_TAGS.popularAvatars, EDGE_CACHE_TAGS.setups] },
         'setup update',
     )
-    return queryOwnerProjection(context, id)
 }

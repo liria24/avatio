@@ -1,11 +1,29 @@
+import { useDebounceFn, useManualRefHistory } from '@vueuse/core'
 import { useServerFiles } from 'nuxt-files-sdk/runtime'
-
 import {
-    createBackgroundScope,
-    createRequestScope,
-    getRequestScope,
-    requireRequestScope,
-} from '../server/utils/composition'
+    computed,
+    getCurrentScope,
+    nextTick,
+    onScopeDispose,
+    reactive,
+    ref,
+    shallowRef,
+    toValue,
+    watch,
+} from 'vue'
+
+import { useItemCategory } from '../app/composables/itemCategory'
+import { useSetupComposeEntries } from '../app/composables/setupComposeEntries'
+import { useSetupComposeForm } from '../app/composables/setupComposeForm'
+import { useSetupComposeImages } from '../app/composables/setupComposeImages'
+import { useSetupComposeMetadata } from '../app/composables/setupComposeMetadata'
+import { useSetupComposePoints } from '../app/composables/setupComposePoints'
+import { useSetupDraftController } from '../app/composables/setupDraftController'
+import { useSetupPointHistory } from '../app/composables/setupPointHistory'
+import * as setupComposePayload from '../app/utils/setupComposePayload'
+import * as setupDraftRecovery from '../app/utils/setupDraftRecovery'
+import * as setupDraftWriter from '../app/utils/setupDraftWriter'
+import { sendAdminDiscordMessage } from '../layers/admin/server/utils/discord'
 import { sanitizeEmailHtml } from '../server/utils/email/sanitizeHtml'
 import { serverError } from '../server/utils/error'
 import {
@@ -23,23 +41,48 @@ import { authAdditionalFields } from '../shared/utils/authAdditionalFields'
 import { hasBetterAuthSessionCookie } from '../shared/utils/authCookie'
 import * as constants from '../shared/utils/constants'
 import { prefixedI18nLocales } from '../shared/utils/i18nRouting'
+import * as setupPoints from '../shared/utils/setupPoints'
 
-Object.assign(globalThis, constants, {
-    authAdditionalFields,
-    createBackgroundScope,
-    createCacheInvalidator,
-    createPagination,
-    createRequestScope,
-    getCacheInvalidator,
-    getFeatureFlags,
-    getRequestScope,
-    getRuntimeEnv,
-    getRuntimeEnvString,
-    getRuntimeStageConfig,
-    hasBetterAuthSessionCookie,
-    prefixedI18nLocales,
-    requireRequestScope,
-    sanitizeEmailHtml,
-    serverError,
-    useServerFiles,
-})
+Object.assign(
+    globalThis,
+    constants,
+    setupPoints,
+    setupComposePayload,
+    setupDraftRecovery,
+    setupDraftWriter,
+    {
+        authAdditionalFields,
+        computed,
+        createCacheInvalidator,
+        createPagination,
+        getCacheInvalidator,
+        getCurrentScope,
+        getFeatureFlags,
+        getRuntimeEnv,
+        getRuntimeEnvString,
+        getRuntimeStageConfig,
+        hasBetterAuthSessionCookie,
+        nextTick,
+        onScopeDispose,
+        prefixedI18nLocales,
+        reactive,
+        ref,
+        sanitizeEmailHtml,
+        sendAdminDiscordMessage,
+        serverError,
+        shallowRef,
+        toValue,
+        useDebounceFn,
+        useItemCategory,
+        useManualRefHistory,
+        useServerFiles,
+        useSetupComposeEntries,
+        useSetupComposeForm,
+        useSetupComposeImages,
+        useSetupComposeMetadata,
+        useSetupComposePoints,
+        useSetupDraftController,
+        useSetupPointHistory,
+        watch,
+    },
+)
