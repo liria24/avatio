@@ -107,7 +107,7 @@ const s = setup.value
 useSeo({
     title: `${s?.name} @${s?.user.name}`,
     description: s?.description || undefined,
-    image: s?.images?.[0]?.url || undefined,
+    image: s?.images?.[0]?.url || '/ogp_2.png',
     twitterCard: 'summary_large_image',
     schemaOrg: {
         webPage: {

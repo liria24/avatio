@@ -24,6 +24,7 @@ export default authedSessionEventHandler(
             .where(and(eq(notifications.id, id), eq(notifications.userId, session.user.id)))
             .returning({ id: notifications.id })
         if (!updated) throw serverError.notFound()
+        return noContent()
     },
     { rejectBannedUser: true },
 )

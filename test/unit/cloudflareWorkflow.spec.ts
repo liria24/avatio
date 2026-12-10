@@ -5,22 +5,24 @@ describe('quality and gated Worker delivery workflow', () => {
     const quality = readFileSync(new URL('quality.yml', directory), 'utf8')
     const [checks, delivery] = quality.split('\n  delivery:\n') as [string, string]
 
-    it('keeps quality checks credentialless with all six required checks', () => {
-        expect(checks).toContain("check: [format, lint, 'lint:unused', typecheck, build]")
-        expect(checks).toContain('name: test\n')
+    it('keeps quality checks credentialless, scopes push triggers, and preserves required checks', () => {
+        expect(checks).toContain('branches: [development, main]')
+        expect(checks).toContain('uses: ./.github/actions/setup-quality')
+        for (const name of ['format', 'lint', 'lint:unused', 'typecheck', 'build', 'test'])
+            expect(checks).toContain(`name: ${name}\n`)
         expect(checks).not.toMatch(/secrets\.|environment:|--remote/)
     })
 
     it('keeps diff mutation checking non-blocking and scoped to pull requests', () => {
         const [, mutationSection] = checks.split('\n  mutation:\n')
         expect(mutationSection).toContain('name: mutation (diff)')
-        expect(mutationSection).toContain("if: github.event_name == 'pull_request'")
+        expect(mutationSection).toContain("github.event_name == 'pull_request'")
         expect(mutationSection).toContain('continue-on-error: true')
         expect(delivery).not.toContain('mutation')
     })
 
     it('gates delivery by branch and stage variables with serialized D1 migrations before deploy', () => {
-        expect(delivery).toContain('needs: [quality, test]')
+        expect(delivery).toContain('needs: [quality, build, test]')
         expect(delivery).toContain(
             "github.ref == 'refs/heads/development' && vars.AVATIO_DEVELOPMENT_DELIVERY_ENABLED == 'true'",
         )

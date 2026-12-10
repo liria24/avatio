@@ -29,14 +29,13 @@ const loadMore = async () => {
     await refresh()
 }
 
-const ogImage = await useOgImage({
+defineOgImage('Avatio.takumi', {
     title: t('changelogs.title'),
     description: t('changelogs.description'),
 })
 useSeo({
     title: t('changelogs.title'),
     description: t('changelogs.description'),
-    image: ogImage,
     twitterCard: 'summary_large_image',
 })
 </script>

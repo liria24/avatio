@@ -71,4 +71,5 @@ export default adminEventHandler(async ({ db, event }) => {
             await notify('user_unbanned', 'unbanned')
         }
     }
+    return noContent()
 })

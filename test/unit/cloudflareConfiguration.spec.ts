@@ -67,11 +67,7 @@ describe('reviewed Worker target configuration', () => {
             allowed_sender_addresses: ['hello@avatio.me'],
             allowed_destination_addresses: ['hello@liria.me'],
         })
-        const sharedSecrets = [
-            'NUXT_BETTER_AUTH_SECRET',
-            'TWITTER_CLIENT_SECRET',
-            'OG_IMAGE_SECRET',
-        ]
+        const sharedSecrets = ['NUXT_BETTER_AUTH_SECRET', 'TWITTER_CLIENT_SECRET']
         expect(dev.secrets.required).toEqual(sharedSecrets)
         expect(prod.secrets.required).toEqual([
             ...sharedSecrets,

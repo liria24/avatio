@@ -1,6 +1,5 @@
 import { fileURLToPath } from 'node:url'
 
-import type { ModuleOptions as OgImageModuleOptions } from '@liria24/og-image/nuxt'
 import { useNuxt } from '@nuxt/kit'
 import type { NitroConfig } from 'nitro/types'
 import { defineOrganization } from 'nuxt-schema-org/schema'
@@ -110,6 +109,7 @@ export default defineNuxtConfig({
         '@nuxtjs/sitemap',
         'nuxt-link-checker',
         'nuxt-schema-org',
+        'nuxt-og-image',
         'nuxt-seo-utils',
         '@nuxt/hints',
         '@nuxtjs/device',
@@ -117,7 +117,6 @@ export default defineNuxtConfig({
         '@vueuse/nuxt',
         '@nuxt/a11y',
         '@nuxt/test-utils/module',
-        '@liria24/og-image/nuxt',
         'nuxt-files-sdk',
         'vite-doctor/nuxt',
         ...(process.env.VITEST ? [] : ['@vite-pwa/nuxt']),
@@ -228,7 +227,6 @@ export default defineNuxtConfig({
             title,
             meta: [
                 { property: 'og:title', content: title },
-                { property: 'og:image', content: `${baseUrl}/ogp_2.png` },
                 { property: 'og:description', content: description },
                 { name: 'twitter:site', content: '@liria_24' },
                 { name: 'twitter:card', content: 'summary_large_image' },
@@ -247,10 +245,15 @@ export default defineNuxtConfig({
                 provider: 'google',
                 preload: true,
                 global: true,
-                weights: [400, 500, 600, 700],
+                weights: [400, 500, 600, 700, 800],
             },
             { name: 'Geist Mono', provider: 'google', global: true, weights: [400, 600] },
-            { name: 'Noto Sans JP', provider: 'google', global: true, weights: [400, 500] },
+            {
+                name: 'Noto Sans JP',
+                provider: 'google',
+                global: true,
+                weights: [400, 500, 700, 800],
+            },
         ],
     },
 
@@ -355,11 +358,11 @@ export default defineNuxtConfig({
     },
 
     ogImage: {
-        preset: 'avatio',
-        // Nitro resolves the canonical Worker binding at runtime, keeping it out of builds.
-        secret: '{{OG_IMAGE_SECRET}}',
-        routes: { revoke: { requireToken: true } },
-    } satisfies OgImageModuleOptions,
+        defaults: {
+            width: 1200,
+            height: 630,
+        },
+    },
 
     pwa: {
         disable: import.meta.test,

@@ -8,7 +8,11 @@ export const secretDefinitions = [
     },
     { key: 'BOOTH_PROXY_URL', required: false, purpose: 'Optional BOOTH provider proxy' },
     { key: 'TWITTER_CLIENT_SECRET', required: true, purpose: 'Twitter OAuth client credential' },
-    { key: 'OG_IMAGE_SECRET', required: true, purpose: 'OG image request authentication' },
+    {
+        key: 'NUXT_APP_SECRET',
+        required: false,
+        purpose: 'Nuxt app secret for OG image URL signing',
+    },
     {
         key: 'LIRIA_DISCORD_ENDPOINT',
         required: false,
@@ -53,7 +57,9 @@ const avatioSecretsSchema = z
         NUXT_BETTER_AUTH_SECRET: z.string().min(32, 'must contain at least 32 characters'),
         BOOTH_PROXY_URL: optionalNonEmpty.pipe(z.url('must be a valid URL').optional()),
         TWITTER_CLIENT_SECRET: z.string().min(1, 'must not be empty'),
-        OG_IMAGE_SECRET: z.string().min(16, 'must contain at least 16 characters'),
+        NUXT_APP_SECRET: optionalNonEmpty.pipe(
+            z.string().min(32, 'must contain at least 32 characters').optional(),
+        ),
         LIRIA_DISCORD_ENDPOINT: optionalNonEmpty.pipe(z.url('must be a valid URL').optional()),
         LIRIA_DISCORD_ACCESS_TOKEN: optionalNonEmpty,
         CLOUDFLARE_ANALYTICS_READ_TOKEN: optionalNonEmpty,

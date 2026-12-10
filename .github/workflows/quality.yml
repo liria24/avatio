@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   push:
-  merge_group:
+    branches: [development, main]
   workflow_dispatch:
   schedule:
     - cron: '0 8 * * *'
@@ -13,45 +13,132 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}
+  group: quality-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name != 'push' || (github.ref != 'refs/heads/development' && github.ref != 'refs/heads/main') }}
+
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+  NUXT_TELEMETRY_DISABLED: '1'
 
 jobs:
   quality:
-    name: ${{ matrix.check }}
+    name: ${{ matrix.name }}
     if: >-
-      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
-        github.base_ref == 'main' && github.head_ref == 'development')
+      github.event_name != 'pull_request' ||
+      github.event.action == 'ready_for_review' ||
+      !(
+        github.event.pull_request.draft &&
+        github.event.pull_request.head.ref == 'development' &&
+        github.event.pull_request.base.ref == 'main'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        check: [format, lint, 'lint:unused', typecheck, build]
+        include:
+          - name: format
+            command: vp run format
+            prepare: 'false'
+          - name: lint
+            command: vp run lint && vp run check:doctor
+            prepare: 'true'
+          - name: lint:unused
+            command: vp run lint:unused
+            prepare: 'false'
+          - name: typecheck
+            command: vp run typecheck
+            prepare: 'true'
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+      - uses: ./.github/actions/setup-quality
         with:
-          node-version-file: .node-version
-          version-file: package.json
-          cache: true
-          run-install: false
-      - run: node scripts/installDependencies.ts
-      - run: vp exec nuxt prepare
-      - run: vp run ${{ matrix.check }}
-        env:
-          NITRO_PRESET: ${{ matrix.check == 'build' && 'cloudflare_module' || '' }}
-          NODE_OPTIONS: --max-old-space-size=4096
-      - if: matrix.check == 'lint'
-        run: vp run check:doctor
+          prepare: ${{ matrix.prepare }}
+      - run: ${{ matrix.command }}
+
+  build:
+    name: build
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action == 'ready_for_review' ||
+      !(
+        github.event.pull_request.draft &&
+        github.event.pull_request.head.ref == 'development' &&
+        github.event.pull_request.base.ref == 'main'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+        with:
+          prepare: 'false'
+      - run: node scripts/cloudflareBuild.ts development
+      - run: tar -czf worker-build-development.tar.gz .output
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: worker-build-development
+          path: worker-build-development.tar.gz
+          if-no-files-found: error
+          retention-days: 2
+
+  cloudflare-development:
+    name: Cloudflare application (development)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+        with:
+          prepare: 'false'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: worker-build-development
+      - run: tar -xzf worker-build-development.tar.gz
+      - name: Verify the development build and local synthetic bindings without credentials
+        run: node test/cloudflare/application.mjs development --reuse-output
+      - name: Verify local migration history, integrity, and idempotency
+        run: node test/cloudflare/migrations.mjs
+
+  cloudflare-production:
+    name: Cloudflare application (production)
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action == 'ready_for_review' ||
+      !(
+        github.event.pull_request.draft &&
+        github.event.pull_request.head.ref == 'development' &&
+        github.event.pull_request.base.ref == 'main'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-quality
+        with:
+          prepare: 'false'
+      - name: Verify the production build and local synthetic bindings without credentials
+        run: node test/cloudflare/application.mjs production
 
   test-suites:
     name: test (${{ matrix.suite }})
     if: >-
-      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
-        github.base_ref == 'main' && github.head_ref == 'development')
+      github.event_name != 'pull_request' ||
+      github.event.action == 'ready_for_review' ||
+      !(
+        github.event.pull_request.draft &&
+        github.event.pull_request.head.ref == 'development' &&
+        github.event.pull_request.base.ref == 'main'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -59,74 +146,32 @@ jobs:
       matrix:
         suite: [unit, integration, nuxt, http, bindings]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with:
-          node-version-file: .node-version
-          version-file: package.json
-          cache: true
-          run-install: false
-      - run: node scripts/installDependencies.ts
-      - run: vp exec nuxt prepare
+      - uses: ./.github/actions/setup-quality
       - run: vp run test:${{ matrix.suite }}
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-
-  cloudflare-application:
-    name: Cloudflare application (${{ matrix.target }})
-    if: >-
-      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
-        github.base_ref == 'main' && github.head_ref == 'development')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [production, development]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with:
-          node-version-file: .node-version
-          version-file: package.json
-          cache: true
-          run-install: false
-      - run: node scripts/installDependencies.ts
-      - run: vp exec nuxt prepare
-      - name: Verify the standard build and local synthetic bindings without credentials
-        run: node test/cloudflare/application.mjs "${{ matrix.target }}"
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-      - name: Verify local migration history, integrity, and idempotency
-        if: matrix.target == 'development'
-        run: node test/cloudflare/migrations.mjs
 
   browser-smoke:
     name: browser smoke
     if: >-
-      !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
-        github.base_ref == 'main' && github.head_ref == 'development')
+      github.event_name != 'pull_request' ||
+      github.event.action == 'ready_for_review' ||
+      !(
+        github.event.pull_request.draft &&
+        github.event.pull_request.head.ref == 'development' &&
+        github.event.pull_request.base.ref == 'main'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with:
-          node-version-file: .node-version
-          version-file: package.json
-          cache: true
-          run-install: false
-      - run: node scripts/installDependencies.ts
-      - run: vp exec nuxt prepare
-      - run: vp exec playwright install --with-deps chromium
+      - uses: ./.github/actions/setup-quality
+      - run: vp exec playwright install --with-deps --only-shell chromium
       - run: vp run test:browser:smoke
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: browser-smoke-diagnostics
@@ -146,28 +191,21 @@ jobs:
       matrix:
         include:
           - project: chromium-extended
-            browser: chromium
+            install_args: --only-shell chromium
           - project: firefox
-            browser: firefox
+            install_args: firefox
           - project: webkit
-            browser: webkit
+            install_args: webkit
           - project: mobile
-            browser: chromium
+            install_args: --only-shell chromium
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with:
-          node-version-file: .node-version
-          version-file: package.json
-          cache: true
-          run-install: false
-      - run: node scripts/installDependencies.ts
-      - run: vp exec nuxt prepare
-      - run: vp exec playwright install --with-deps ${{ matrix.browser }}
+      - uses: ./.github/actions/setup-quality
+      - run: vp exec playwright install --with-deps ${{ matrix.install_args }}
       - run: vp exec playwright test --project ${{ matrix.project }}
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: browser-${{ matrix.project }}-diagnostics
@@ -179,9 +217,17 @@ jobs:
   test:
     name: test
     if: >-
-      always() && !(github.event_name == 'pull_request' && github.event.pull_request.draft &&
-        github.base_ref == 'main' && github.head_ref == 'development')
-    needs: [test-suites, cloudflare-application, browser-smoke, browser-extended]
+      always() && (
+        github.event_name != 'pull_request' ||
+        github.event.action == 'ready_for_review' ||
+        !(
+          github.event.pull_request.draft &&
+          github.event.pull_request.head.ref == 'development' &&
+          github.event.pull_request.base.ref == 'main'
+        )
+      )
+    needs:
+      [test-suites, cloudflare-development, cloudflare-production, browser-smoke, browser-extended]
     runs-on: ubuntu-latest
     steps:
       - name: Require every applicable suite to succeed
@@ -194,7 +240,8 @@ jobs:
           import assert from 'node:assert/strict'
           const results = JSON.parse(process.env.RESULTS)
           assert.equal(results['test-suites'].result, 'success', 'Every Vitest suite must succeed')
-          assert.equal(results['cloudflare-application'].result, 'success', 'Cloudflare build and migration safety must succeed')
+          assert.equal(results['cloudflare-development'].result, 'success', 'Cloudflare development build and migration safety must succeed')
+          assert.equal(results['cloudflare-production'].result, 'success', 'Cloudflare production build and checks must succeed')
           assert.equal(results['browser-smoke'].result, 'success', 'Browser smoke must succeed')
           assert.equal(results['browser-extended'].result,
             process.env.EXPECT_EXTENDED === 'true' ? 'success' : 'skipped',
@@ -203,23 +250,25 @@ jobs:
 
   mutation:
     name: mutation (diff)
-    if: github.event_name == 'pull_request' && !(github.event.pull_request.draft && github.base_ref == 'main' && github.head_ref == 'development')
+    if: >-
+      github.event_name == 'pull_request' && (
+        github.event.action == 'ready_for_review' ||
+        !(
+          github.event.pull_request.draft &&
+          github.event.pull_request.head.ref == 'development' &&
+          github.event.pull_request.base.ref == 'main'
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    continue-on-error: true
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with:
-          node-version-file: .node-version
-          version-file: package.json
-          cache: true
-          run-install: false
-      - run: node scripts/installDependencies.ts
-      - run: vp exec nuxt prepare
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      - uses: ./.github/actions/setup-quality
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mutator
           key: mutator-${{ runner.os }}-${{ github.base_ref }}-${{ hashFiles('mutator.config.ts', 'vitest.mutator.config.ts', 'bun.lock') }}-${{ github.sha }}
@@ -227,14 +276,13 @@ jobs:
             mutator-${{ runner.os }}-${{ github.base_ref }}-${{ hashFiles('mutator.config.ts', 'vitest.mutator.config.ts', 'bun.lock') }}-
             mutator-${{ runner.os }}-${{ github.base_ref }}-
       - name: Run diff-driven mutation check
-        continue-on-error: true
-        run: vp exec mutator --since "origin/${{ github.base_ref }}" --include-test-changes --time-budget 300 --reporter text --reporter simplify
+        run: vp exec mutator --since "$BASE_SHA" --include-test-changes --time-budget 300 --reporter text --reporter simplify
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
   delivery:
     name: Worker migration and publication
-    needs: [quality, test]
+    needs: [quality, build, test]
     if: >-
       github.repository == 'liria24/avatio' && github.event_name == 'push' &&
       ((github.ref == 'refs/heads/development' && vars.AVATIO_DEVELOPMENT_DELIVERY_ENABLED == 'true') ||
@@ -249,17 +297,13 @@ jobs:
       STAGE: ${{ github.ref == 'refs/heads/main' && 'production' || 'development' }}
       AVATIO_SOURCE_SHA: ${{ github.sha }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+      - uses: ./.github/actions/setup-quality
         with:
-          node-version-file: .node-version
-          version-file: package.json
-          cache: true
-          run-install: false
-      - run: node scripts/installDependencies.ts
+          prepare: 'false'
       - run: node scripts/cloudflareBuild.ts "$STAGE"
       - name: Verify target D1 migration history approval
         env:

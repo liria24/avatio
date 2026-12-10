@@ -72,19 +72,19 @@ describe('stage configuration', () => {
                 const script = `
                 import assert from 'node:assert/strict'
                 import { loadNuxt } from '@nuxt/kit'
-                const [authSecret, ogSecret] = ['synthetic-build-secret-never-inline-123456789', 'synthetic-og-secret-never-inline-123456789']
-                Object.assign(process.env, { NUXT_BETTER_AUTH_SECRET: authSecret, OG_IMAGE_SECRET: ogSecret, STAGE: ${JSON.stringify(stage)} })
+                const [authSecret, appSecret] = ['synthetic-build-secret-never-inline-123456789', 'synthetic-app-secret-never-inline-123456789']
+                Object.assign(process.env, { NUXT_BETTER_AUTH_SECRET: authSecret, NUXT_APP_SECRET: appSecret, STAGE: ${JSON.stringify(stage)} })
                 const siteUrl = process.env.STAGE === 'production' ? 'https://avatio.me' : 'https://dev.avatio.me'
                 const nuxt = await loadNuxt({ cwd: process.cwd(), dev: false, ready: true, dotenv: false, envName: 'production' })
                 try {
                     const rc = nuxt._nitro.options.runtimeConfig
                     const serialized = JSON.stringify(rc)
-                    assert.deepEqual([rc.betterAuthSecret, rc.ogImage.secret, rc.public.siteUrl, nuxt.options.appConfig.app.site, nuxt.options.i18n.baseUrl, rc.public.emailPasswordAuthEnabled, rc.public.twitterAuthEnabled, nuxt.options.image.provider],
-                        ['', '{{OG_IMAGE_SECRET}}', siteUrl, siteUrl, siteUrl, false, true, 'cloudflare'])
-                    assert.equal(nuxt._nitro.options.handlers.some((h) => h.route === '/api/og-image'), true)
+                    assert.deepEqual([rc.betterAuthSecret, rc.appSecret, rc.public.siteUrl, nuxt.options.appConfig.app.site, nuxt.options.i18n.baseUrl, rc.public.emailPasswordAuthEnabled, rc.public.twitterAuthEnabled, nuxt.options.image.provider],
+                        ['', '', siteUrl, siteUrl, siteUrl, false, true, 'cloudflare'])
+                    assert.equal(nuxt._nitro.options.handlers.some((h) => h.route === '/_og/d/**'), true)
                     assert.deepEqual(nuxt._nitro.options.scheduledTasks, { '0 22 * * *': ['job:report'] })
                     if (process.env.STAGE === 'development') assert.deepEqual([rc.cloudflare.apiToken, rc.cloudflare.siteTag], ['', ''])
-                    assert.ok(!serialized.includes(authSecret) && !serialized.includes(ogSecret))
+                    assert.ok(!serialized.includes(authSecret) && !serialized.includes(appSecret))
                     assert.ok(!/(secret|token|credential|proxyUrl)/i.test(JSON.stringify(rc.public)))
                 } finally { await nuxt.close() }`
                 await execFileAsync(process.execPath, ['--input-type=module', '-e', script], {

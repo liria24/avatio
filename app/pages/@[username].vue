@@ -36,7 +36,7 @@ onBeforeRouteLeave(() => overlay.closeAll())
 useSeo({
     title: user.value?.name,
     description: user.value?.bio || undefined,
-    image: user.value?.image || undefined,
+    image: user.value?.image || '/ogp_2.png',
     schemaOrg: {
         webPage: { datePublished: user.value?.createdAt },
         person: { sameAs: user.value?.links || undefined },

@@ -60,6 +60,7 @@ const childEnvironment = (): NodeJS.ProcessEnv => ({
     CI: '1',
     VITEST: '1',
     NUXT_TELEMETRY_DISABLED: '1',
+    NUXT_OG_IMAGE_SKIP_ONBOARDING: '1',
     NITRO_NO_UNIX_SOCKET: '1',
     NODE_OPTIONS: `--max-old-space-size=4096 --import=${pathToFileURL(join(sourceRoot, 'test/helpers/runtimeNetwork.mjs')).href}`,
 })

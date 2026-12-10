@@ -65,6 +65,9 @@ export default defineConfig({
                               sequence: { groupOrder: 2 },
                               include: ['test/nuxt/*.{test,spec}.ts'],
                               environment: 'nuxt',
+                              environmentOptions: {
+                                  nuxt: { overrides: { ogImage: { enabled: false } } },
+                              },
                               globals: true,
                               env,
                           },

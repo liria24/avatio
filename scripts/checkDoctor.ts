@@ -6,9 +6,9 @@ const RULES = [
     'nuxt/fetch/no-raw-fetch-in-setup',
     'nuxt/routing/prefer-nuxt-useroute',
     'nuxt-image/prefer-responsive-dimensions',
-    'nitro/no-v2-imports',
-    'nitro/prefer-nitro-h3-import',
-    'nitro/require-waituntil-for-background-work',
+    'nitro/migration/no-v2-imports',
+    'nitro/h3/prefer-nitro-h3',
+    'nitro/handler/require-waituntil-for-background-work',
 ].join(',')
 
 const bin = fileURLToPath(
@@ -30,20 +30,28 @@ try {
 }
 
 const report = JSON.parse(stdout) as {
-    diagnostics: {
+    error?: { message?: string }
+    diagnostics?: {
         code: string
         rule: string
         severity: string
         message: string
         file?: string
         line?: number
+        location?: { path?: string; line?: number }
     }[]
 }
-// vite-doctor@0.5.0 conservatively marks Nuxt 4.7 + Nitro v3 apps with auto-registered layers/ as unresolved-runtime (DOC0022).
+if (report.error || !Array.isArray(report.diagnostics)) {
+    console.error(report.error?.message || 'vite-doctor failed without diagnostics.')
+    process.exit(1)
+}
+// vite-doctor conservatively marks Nuxt 4.7 + Nitro v3 apps with auto-registered layers/ as unresolved-runtime (DOC0022).
 const actionable = report.diagnostics.filter((d) => d.code !== 'DOC0022')
 if (actionable.length) {
     for (const d of actionable) {
-        const loc = d.file ? `${d.file}${d.line ? `:${d.line}` : ''}` : ''
+        const file = d.location?.path ?? d.file
+        const line = d.location?.line ?? d.line
+        const loc = file ? `${file}${line ? `:${line}` : ''}` : ''
         console.error(`[${d.severity}] ${d.code} (${d.rule}) ${loc} ${d.message}`)
     }
     process.exit(1)

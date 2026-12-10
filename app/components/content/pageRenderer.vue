@@ -17,7 +17,7 @@ if (!data.value) throw createError({ statusCode: 404, statusMessage: 'Page not f
 
 const page = computed(() => data.value as AvatioContentPage)
 const frontmatter = computed(() => page.value.frontmatter)
-const ogImage = await useOgImage({
+defineOgImage('Avatio.takumi', {
     title: frontmatter.value.title,
     description: frontmatter.value.description,
 })
@@ -25,7 +25,6 @@ const ogImage = await useOgImage({
 useSeo({
     title: frontmatter.value.title,
     description: frontmatter.value.description,
-    image: ogImage,
     twitterCard: 'summary_large_image',
 })
 useHead(() => frontmatter.value.head ?? {})

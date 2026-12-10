@@ -174,7 +174,7 @@ try {
                         ...workerOptions.bindings,
                         NUXT_BETTER_AUTH_SECRET: secret,
                         TWITTER_CLIENT_SECRET: secret,
-                        OG_IMAGE_SECRET: secret,
+                        NUXT_APP_SECRET: secret,
                     },
                     d1Databases: { APP_DB: 'synthetic-app-db' },
                     kvNamespaces: { CONTENT_CACHE: 'synthetic-content-cache' },
@@ -220,6 +220,8 @@ try {
         ]
         assert.ok(graphs.length > 0)
         for (const [, g] of graphs) assert.ok(JSON.parse(g)['@context'])
+        const ogImages = html.match(/<meta\b[^>]*\bproperty=["']og:image["'][^>]*>/gi) ?? []
+        assert.equal(ogImages.length, 1, `Expected a single og:image on ${path}`)
     }
     for (const [path, pattern] of [
         ['/robots.txt', /User-agent:/i],
@@ -307,9 +309,29 @@ try {
             queueResult.explicitAcks.includes('stale-lease'),
     )
     assert.equal((await worker.scheduled({ cron: '0 22 * * *' })).outcome, 'ok')
-    const og = await req('/api/og-image', { method: 'DELETE' })
-    assert.equal(og.status, 403)
-    await og.arrayBuffer()
+    const changelogsRes = await req('/changelogs')
+    assert.equal(changelogsRes.status, 200)
+    const changelogsHtml = await changelogsRes.text()
+    const changelogsOgTags =
+        changelogsHtml.match(/<meta\b[^>]*\bproperty=["']og:image["'][^>]*>/gi) ?? []
+    assert.equal(changelogsOgTags.length, 1, 'Expected a single og:image on /changelogs')
+    const ogContent = changelogsOgTags[0].match(/\bcontent=["']([^"']+)["']/i)?.[1]
+    assert.ok(ogContent, 'Expected og:image content URL on /changelogs')
+    const ogUrl = new URL(ogContent, origin)
+    assert.ok(
+        ogUrl.pathname.startsWith('/_og/'),
+        `Expected signed nuxt-og-image path on /changelogs, got ${ogUrl.pathname}`,
+    )
+    const ogRes = await req(`${ogUrl.pathname}${ogUrl.search}`)
+    assert.equal(ogRes.status, 200)
+    assert.match(ogRes.headers.get('content-type') ?? '', /^image\/png\b/)
+    const ogBytes = new Uint8Array(await ogRes.arrayBuffer())
+    assert.deepEqual([...ogBytes.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47])
+    const tamperedPath = ogUrl.pathname.replace(/(,|%2C)s_[^/.]+/i, '$1s_AAAAAAAAAAAAAAAA')
+    assert.notEqual(tamperedPath, ogUrl.pathname)
+    const tamperedOg = await req(`${tamperedPath}${ogUrl.search}`)
+    assert.equal(tamperedOg.status, 403)
+    await tamperedOg.arrayBuffer()
     assert.equal(outboundAttempts, 0)
     console.log(
         JSON.stringify({

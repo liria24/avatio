@@ -23,6 +23,18 @@ export const assertSessionNotBanned = (session: Session | null) => {
         : createError({ statusCode: 403, statusMessage: 'Forbidden' })
 }
 
+interface BetterAuthApiError extends Error {
+    statusCode: number
+    status?: unknown
+    body?: unknown
+}
+
+const isBetterAuthApiError = (error: unknown): error is BetterAuthApiError =>
+    error instanceof Error &&
+    error.name === 'APIError' &&
+    'statusCode' in error &&
+    typeof error.statusCode === 'number'
+
 const wrapEventHandler = <T>(work: (event: H3Event) => Promise<T> | T) =>
     eventHandler((event) =>
         currentEventStorage.run(event, async () => {
@@ -37,6 +49,21 @@ const wrapEventHandler = <T>(work: (event: H3Event) => Promise<T> | T) =>
                             'The requested database state conflicts with an existing resource.',
                         cause: error,
                     })
+                if (isBetterAuthApiError(error)) {
+                    const bodyMessage =
+                        typeof error.body === 'object' &&
+                        error.body !== null &&
+                        'message' in error.body &&
+                        typeof error.body.message === 'string'
+                            ? error.body.message
+                            : undefined
+                    throw createError({
+                        status: error.statusCode,
+                        statusText: typeof error.status === 'string' ? error.status : undefined,
+                        message: bodyMessage || error.message,
+                        cause: error,
+                    })
+                }
                 throw error
             }
         }),

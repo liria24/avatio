@@ -4,7 +4,6 @@ import { validateSecrets } from '../../config/secrets'
 const valid = {
     NUXT_BETTER_AUTH_SECRET: 'x'.repeat(32),
     TWITTER_CLIENT_SECRET: 'twitter-secret',
-    OG_IMAGE_SECRET: 'x'.repeat(16),
 }
 
 describe('stage configuration', () => {
@@ -20,7 +19,6 @@ describe('stage configuration', () => {
         const retired = validateSecrets({
             BETTER_AUTH_SECRET: 'synthetic-old-auth-value-123456789012345',
             TWITTER_CLIENT_SECRET: 'synthetic-twitter',
-            OG_IMAGE_SECRET: 'synthetic-og-value-123456789',
         })
         expect(retired.success).toBe(false)
         if (!retired.success)
@@ -33,15 +31,17 @@ describe('stage configuration', () => {
             NUXT_BETTER_AUTH_SECRET: sensitive,
             BOOTH_PROXY_URL: 'not-a-url',
             TWITTER_CLIENT_SECRET: sensitive,
-            OG_IMAGE_SECRET: sensitive,
+            NUXT_APP_SECRET: sensitive,
         })
         expect(bad.success).toBe(false)
         if (!bad.success) {
             const output = JSON.stringify(bad.issues)
             expect(output).toContain('NUXT_BETTER_AUTH_SECRET')
             expect(output).toContain('BOOTH_PROXY_URL')
+            expect(output).toContain('NUXT_APP_SECRET')
             expect(output).not.toContain(sensitive)
         }
+        expect(validateSecrets({ ...valid, NUXT_APP_SECRET: 'x'.repeat(32) }).success).toBe(true)
 
         const unpaired = validateSecrets({
             ...valid,

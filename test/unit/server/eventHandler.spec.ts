@@ -37,6 +37,20 @@ describe('eventHandler, banned-user policy, and rollout helpers', () => {
         ).rejects.toMatchObject({ statusCode: 409 })
     })
 
+    it('maps Better Auth APIError instances to their numeric HTTP status code', async () => {
+        const apiError = Object.assign(new Error('Invalid session'), {
+            name: 'APIError',
+            status: 'UNAUTHORIZED',
+            statusCode: 401,
+            body: { message: 'Session is invalid' },
+        })
+        await expect(
+            promiseEventHandler(() => {
+                throw apiError
+            })(event),
+        ).rejects.toMatchObject({ statusCode: 401, statusMessage: 'UNAUTHORIZED' })
+    })
+
     it('enforces banned-user policy independently across assertSessionNotBanned, handlers, and requireAdminSession', async () => {
         const forbidden = new Error('forbidden')
         vi.stubGlobal('serverError', { forbidden: () => forbidden })

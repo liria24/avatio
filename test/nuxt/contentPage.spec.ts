@@ -8,7 +8,7 @@ mockNuxtImport(
     'useAvatioContent',
     () => () => Promise.resolve({ data: ref(null), error: ref(null) }),
 )
-mockNuxtImport('useOgImage', () => ogImageMock)
+mockNuxtImport('defineOgImage', () => ogImageMock)
 
 describe('content page', () => {
     it('throws before generating an OG image when content is missing', async () => {

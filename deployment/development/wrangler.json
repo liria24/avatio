@@ -150,7 +150,7 @@
         "binding": "CF_VERSION_METADATA"
     },
     "secrets": {
-        "required": ["NUXT_BETTER_AUTH_SECRET", "TWITTER_CLIENT_SECRET", "OG_IMAGE_SECRET"]
+        "required": ["NUXT_BETTER_AUTH_SECRET", "TWITTER_CLIENT_SECRET"]
     },
     "no_bundle": true,
     "rules": [

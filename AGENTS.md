@@ -25,7 +25,7 @@
 - **Classification & AI:** URL resolution classifies synchronously with `typesafe/jev` (2s deadline; only `>= 0.85` replaces unset/AI-owned category). Concrete model IDs live only in typed stage composition.
 - **Auth & Legal:** `server/auth.config.ts` is the runtime Better Auth config; root `auth.config.ts` is CLI schema generation only. Protect APIs explicitly with `requireUserSession()`/`requireAdminSession()`; keep banned-user policy independent from admin role. Deployed client IP trusts only `cf-connecting-ip`. `legal_acceptances` is append-only per user/document/version; never fabricate rows from `lastAgreedToTerms`.
 - **Caching & Content:** Public responses use `applyPublicEdgeCache` with resource tags (`Cloudflare-CDN-Cache-Control`); viewer/private responses default to `private, no-store`. Deployed content reads commit-pinned GitHub raw URLs (commit via Git smart HTTP, tree via ungh) cached in `CONTENT_CACHE` KV.
-- **Secrets:** `.env.<stage>` holds committed dotenvx ciphertext (never commit `.env.keys`). Verify with `vp run config:check:<stage>` (runs dotenvx `--strict`). Clear `runtimeConfig.betterAuthSecret` for deployed builds in `nitro:config`; keep `OG_IMAGE_SECRET` resolved via Nitro env expansion.
+- **Secrets:** `.env.<stage>` holds committed dotenvx ciphertext (never commit `.env.keys`). Verify with `vp run config:check:<stage>` (runs dotenvx `--strict`). Clear `runtimeConfig.betterAuthSecret` for deployed builds in `nitro:config`; `nuxt-og-image` resolves `NUXT_APP_SECRET` at runtime and never inlines secrets into builds.
 
 ## Release & Renovate Workflow
 
