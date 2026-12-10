@@ -28,8 +28,12 @@ const {
     height: renderedHeight,
     update: updateBounds,
 } = useElementBounding(image)
-const loaded = ref(false)
-const failed = ref(false)
+const [loaded, failed, changingItem, swallowImageClick] = [
+    ref(false),
+    ref(false),
+    ref(false),
+    ref(false),
+]
 const ready = computed(() => loaded.value && renderedWidth.value > 0 && renderedHeight.value > 0)
 const canAdd = computed(() => ready.value && props.entries.length > 0 && props.totalPoints < 128)
 const interaction = ref<Interaction | null>(
@@ -37,16 +41,13 @@ const interaction = ref<Interaction | null>(
 )
 const selectedId = ref<string>()
 const preview = ref<{ id: string; position: Position }>()
-const changingItem = ref(false)
 const search = ref('')
-const swallowImageClick = ref(false)
 const pickerInput = computed(() => ({
     placeholder: t('setup.compose.points.selectItem'),
     'aria-label': t('setup.compose.points.selectItem'),
 }))
-const popoverLabel = computed(() => ({ 'aria-label': t('setup.compose.points.selectItem') }))
 const selected = computed(() => props.points.find(({ id }) => id === selectedId.value))
-const entryFor = (id: string) => props.entries.find((entry) => entry.id === id)
+const entryFor = (id: string) => props.entries.find((e) => e.id === id)
 const pickerOpen = computed(
     () => interaction.value?.kind === 'add' || interaction.value?.kind === 'select',
 )
@@ -59,6 +60,7 @@ const { commit, undo, redo, canUndo, canRedo } = useSetupPointHistory(
     toRef(() => props.points),
     (next) => emit('update:points', next),
 )
+
 const focusSelected = () =>
     nextTick(() => {
         const marker = selectedId.value
@@ -66,14 +68,16 @@ const focusSelected = () =>
                   `[data-point-id="${CSS.escape(selectedId.value)}"]`,
               )
             : undefined
-        if (marker) marker.focus()
-        else addButton.value?.$el?.focus()
+        ;(marker ?? addButton.value?.$el)?.focus()
     })
-const cancel = (focus = true) => {
+const clearState = () => {
     interaction.value = null
     preview.value = undefined
     search.value = ''
     changingItem.value = false
+}
+const cancel = (focus = true) => {
+    clearState()
     for (const marker of markers.value ?? []) marker.cancel()
     if (focus) void focusSelected()
 }
@@ -89,41 +93,27 @@ const addAt = (position: Position) => {
     interaction.value = { kind: 'add', position }
 }
 const chooseItem = (entryId: string) => {
-    if (!entryFor(entryId)) return
-    const current = interaction.value
-    if (!current) return
-    if (current.kind === 'select') {
-        commit(
-            props.points.map((point) => (point.id === current.id ? { ...point, entryId } : point)),
-        )
-        selectedId.value = current.id
-    } else if (current.kind === 'add' && canAdd.value) {
-        const point = {
-            id: crypto.randomUUID(),
-            imageId: props.imageId,
-            entryId,
-            ...current.position,
-        }
+    const cur = interaction.value
+    if (!entryFor(entryId) || !cur) return
+    if (cur.kind === 'select') {
+        commit(props.points.map((p) => (p.id === cur.id ? { ...p, entryId } : p)))
+        selectedId.value = cur.id
+    } else if (cur.kind === 'add' && canAdd.value) {
+        const point = { id: crypto.randomUUID(), imageId: props.imageId, entryId, ...cur.position }
         commit([...props.points, point])
         selectedId.value = point.id
     } else return
     cancel()
 }
 const moveTo = (id: string, position: Position) => {
-    commit(props.points.map((point) => (point.id === id ? { ...point, ...position } : point)))
+    commit(props.points.map((p) => (p.id === id ? { ...p, ...position } : p)))
     selectedId.value = id
     cancel()
 }
 const onImageClick = (event: MouseEvent) => {
-    if (swallowImageClick.value) {
-        swallowImageClick.value = false
-        return
-    }
+    if (swallowImageClick.value) return (swallowImageClick.value = false)
     if (!ready.value || !image.value) return
-    if (pickerOpen.value) {
-        cancel(false)
-        return
-    }
+    if (pickerOpen.value) return cancel(false)
     const position = normalizeSetupPoint(
         event.clientX,
         event.clientY,
@@ -131,7 +121,7 @@ const onImageClick = (event: MouseEvent) => {
     )
     if (interaction.value?.kind === 'move') moveTo(interaction.value.id, position)
     else if (interaction.value?.kind === 'place') {
-        const entryId = interaction.value.entryId
+        const { entryId } = interaction.value
         addAt(position)
         chooseItem(entryId)
     } else addAt(position)
@@ -144,10 +134,7 @@ const deletePoint = () => {
     cancel()
 }
 const moveStart = (id: string) => {
-    interaction.value = null
-    search.value = ''
-    changingItem.value = false
-    preview.value = undefined
+    clearState()
     selectedId.value = id
 }
 const applyHistory = (action: () => void) => {
@@ -165,61 +152,68 @@ const onImageLoad = () => {
     failed.value = false
     updateBounds()
 }
-const onImageError = () => {
-    failed.value = true
-    loaded.value = false
-}
+const popoverContent = computed(() => ({
+    'aria-label': t('setup.compose.points.selectItem'),
+    side: 'right' as const,
+    align: 'center' as const,
+    prioritizePosition: true,
+    collisionPadding: 16,
+    onCloseAutoFocus: (e: Event) => e.preventDefault(),
+    onFocusOutside: (e: Event) => e.preventDefault(),
+    onPointerDownOutside: (e: { detail: { originalEvent: Event } }) => {
+        if (pickerOpen.value && e.detail.originalEvent.target === image.value)
+            swallowImageClick.value = true
+    },
+}))
+const pointActions = computed(() => [
+    {
+        label: t('setup.compose.points.changeItem'),
+        icon: 'mingcute:package-2-fill',
+        onClick: () => (changingItem.value = true),
+    },
+    { label: t('setup.compose.points.move'), icon: 'mingcute:move-fill', onClick: moveSelected },
+    {
+        label: t('setup.compose.points.remove'),
+        icon: 'mingcute:delete-2-fill',
+        color: 'error' as const,
+        onClick: deletePoint,
+    },
+])
 const groups = computed(() => [
     {
         id: 'entries',
-        items: props.entries.map((entry) => ({
-            id: entry.id,
-            label: entry.name,
+        items: props.entries.map((e) => ({
+            id: e.id,
+            label: e.name,
             avatar: {
-                src: entry.image || undefined,
+                src: e.image || undefined,
                 icon: 'mingcute:package-2-fill',
                 alt: '',
                 class: 'rounded-md',
             },
             suffix: t('setup.compose.points.placedCount', {
-                count: props.points.filter((point) => point.entryId === entry.id).length,
+                count: props.points.filter((p) => p.entryId === e.id).length,
             }),
-            onSelect: () => chooseItem(entry.id),
+            onSelect: () => chooseItem(e.id),
         })),
     },
 ])
-useEventListener(
-    import.meta.client ? window : undefined,
-    'keydown',
-    (event: KeyboardEvent) => {
-        if (!open.value) return
-        if (event.key === 'Escape' && (interaction.value || preview.value)) {
-            event.preventDefault()
-            event.stopPropagation()
-            cancel()
-        } else if (
-            (event.ctrlKey || event.metaKey) &&
-            !event.altKey &&
-            ['z', 'y'].includes(event.key.toLowerCase())
-        ) {
-            const target = event.target
-            if (
-                target instanceof Element &&
-                target.closest('input,textarea,[contenteditable="true"]')
-            )
-                return
-            event.preventDefault()
-            applyHistory(event.key.toLowerCase() === 'y' || event.shiftKey ? redo : undo)
-        }
-    },
-    { capture: true },
+useShortcut(
+    () => (open.value && (interaction.value || preview.value) ? 'escape' : null),
+    () => cancel(),
+    { allowInInput: true },
 )
-onMounted(() => {
-    if (image.value?.complete && image.value.naturalWidth > 0) {
-        loaded.value = true
-        updateBounds()
-    }
-})
+useShortcut(
+    () => (open.value ? 'mod+z' : null),
+    () => applyHistory(undo),
+    { allowInInput: false },
+)
+useShortcut(
+    () => (open.value ? 'mod+shift+z mod+y' : null),
+    () => applyHistory(redo),
+    { allowInInput: false },
+)
+onMounted(() => image.value?.complete && image.value.naturalWidth > 0 && onImageLoad())
 </script>
 
 <template>
@@ -271,8 +265,7 @@ onMounted(() => {
                     variant="soft"
                     :title="
                         $t(
-                            'setup.compose.points.' +
-                                (failed ? 'imageFailed' : !entries.length ? 'noItems' : 'limit'),
+                            `setup.compose.points.${failed ? 'imageFailed' : !entries.length ? 'noItems' : 'limit'}`,
                         )
                     "
                 />
@@ -292,14 +285,17 @@ onMounted(() => {
                     <img
                         ref="image"
                         :src="imageUrl"
-                        :width="width"
-                        :height="height"
+                        :width
+                        :height
                         :alt="$t('setup.compose.images.preview')"
                         draggable="false"
                         class="block h-auto max-h-[min(60dvh,max(12rem,calc(100dvh-28rem)))] w-auto max-w-full rounded-xl sm:max-h-[min(60dvh,max(12rem,calc(100dvh-24rem)))]"
                         :class="ready && entries.length ? 'cursor-crosshair' : undefined"
                         @load="onImageLoad"
-                        @error="onImageError"
+                        @error="
+                            failed = true;
+                            loaded = false
+                        "
                         @click="onImageClick"
                     />
                     <SetupsComposePoint
@@ -323,19 +319,7 @@ onMounted(() => {
                     />
                     <UPopover
                         :open="pickerOpen"
-                        :content="{
-                            ...popoverLabel,
-                            side: 'right',
-                            align: 'center',
-                            prioritizePosition: true,
-                            collisionPadding: 16,
-                            onCloseAutoFocus: (event) => event.preventDefault(),
-                            onFocusOutside: (event) => event.preventDefault(),
-                            onPointerDownOutside: (event) => {
-                                if (pickerOpen && event.detail.originalEvent.target === image)
-                                    swallowImageClick = true
-                            },
-                        }"
+                        :content="popoverContent"
                         :ui="{ content: 'w-80 max-w-[calc(100vw-2rem)]' }"
                         @update:open="!$event && pickerOpen && cancel(false)"
                     >
@@ -364,32 +348,17 @@ onMounted(() => {
                                         {{ entryFor(selected.entryId)?.name }}
                                     </p>
                                     <UButton
-                                        :label="$t('setup.compose.points.changeItem')"
-                                        icon="mingcute:package-2-fill"
+                                        v-for="action in pointActions"
+                                        :key="action.icon"
+                                        v-bind="action"
                                         variant="soft"
                                         :ui="{ label: 'text-toned' }"
-                                        @click="changingItem = true"
-                                    />
-                                    <UButton
-                                        :label="$t('setup.compose.points.move')"
-                                        icon="mingcute:move-fill"
-                                        variant="soft"
-                                        :ui="{ label: 'text-toned' }"
-                                        @click="moveSelected"
-                                    />
-                                    <UButton
-                                        :label="$t('setup.compose.points.remove')"
-                                        icon="mingcute:delete-2-fill"
-                                        color="error"
-                                        variant="soft"
-                                        :ui="{ label: 'text-toned' }"
-                                        @click="deletePoint"
                                     />
                                 </template>
                                 <UCommandPalette
                                     v-else
                                     v-model:search-term="search"
-                                    :groups="groups"
+                                    :groups
                                     :placeholder="$t('setup.compose.points.selectItem')"
                                     :input="pickerInput"
                                     autofocus

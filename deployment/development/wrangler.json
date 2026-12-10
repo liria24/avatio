@@ -9,7 +9,20 @@
     "preview_urls": false,
     "assets": {
         "binding": "ASSETS",
-        "run_worker_first": true,
+        "run_worker_first": [
+            "/*",
+            "!/_nuxt/*",
+            "!/_fonts/*",
+            "!/favicon.ico",
+            "!/favicon.svg",
+            "!/ogp_2.png",
+            "!/pwa-*.png",
+            "!/maskable-icon-*.png",
+            "!/icon_outlined.png",
+            "!/sw.js",
+            "!/manifest.webmanifest",
+            "!/workbox-*"
+        ],
         "directory": "../../.output/public"
     },
     "routes": [
@@ -137,7 +150,7 @@
         "binding": "CF_VERSION_METADATA"
     },
     "secrets": {
-        "required": ["NUXT_BETTER_AUTH_SECRET", "TWITTER_CLIENT_SECRET", "OG_IMAGE_SECRET"]
+        "required": ["NUXT_BETTER_AUTH_SECRET", "TWITTER_CLIENT_SECRET"]
     },
     "no_bundle": true,
     "rules": [

@@ -9,45 +9,105 @@ import {
 } from '@avatio/core/setups'
 import { z } from 'zod'
 
-import { setupEntryPublicSchema } from './catalog'
+import type { CatalogPublisherView, SetupEntryView } from './catalog'
 
-// Explicit HTTP contracts remain independent from database schema types.
-const userBadgeSchema = z.enum([
-    'developer',
-    'contributor',
-    'translator',
-    'alpha_tester',
-    'shop_owner',
-    'publisher_owner',
-    'patrol',
-    'idea_man',
-])
-export type UserBadge = z.infer<typeof userBadgeSchema>
+export { itemCategorySchema, setupComposeFormSchema, setupDraftContentSchema, setupPointSchema }
+export type { SetupDraftContent }
 
-export { itemCategorySchema }
 export type ItemCategory = z.infer<typeof itemCategorySchema>
+export type SetupEntryShapekey = z.infer<typeof setupEntryShapekeysSchema>
+export type SetupImageMetadata = z.infer<typeof setupDraftImageMetadataSchema>
+export type SetupPoint = z.infer<typeof setupPointSchema>
 
-const userBadgesPublicSchema = z.object({
-    createdAt: z.date(),
-    badge: userBadgeSchema,
-})
+export type UserBadge =
+    | 'developer'
+    | 'contributor'
+    | 'translator'
+    | 'alpha_tester'
+    | 'shop_owner'
+    | 'publisher_owner'
+    | 'patrol'
+    | 'idea_man'
 
-const publisherSourcePublicSchema = z.object({
-    id: z.string(),
-    providerKey: z.string(),
-    externalId: z.string(),
-    canonicalUrl: z.url(),
-    name: z.string(),
-    image: z.string().nullable(),
-    providerVerified: z.boolean(),
-})
+export interface User {
+    id: string
+    username: string
+    createdAt?: Date
+    name: string
+    image: string | null
+    bio?: string | null
+    links?: string[] | null
+    banned?: boolean | null
+    banReason?: string | null
+    banExpires?: Date | null
+    badges?: { createdAt: Date; badge: UserBadge }[]
+    publisherOwnerships?: {
+        id: string
+        method: string
+        verifiedAt: Date
+        publisherSource: CatalogPublisherView
+    }[]
+}
 
-const publisherOwnershipPublicSchema = z.object({
-    id: z.string(),
-    method: z.string(),
-    verifiedAt: z.date(),
-    publisherSource: publisherSourcePublicSchema,
-})
+export interface SetupImage {
+    id: string
+    position: number
+    objectKey: string
+    width: number
+    height: number
+    themeColors?: string[] | null
+    contentType?: string | null
+    size?: number | null
+    etag?: string | null
+    url: string
+}
+
+export interface Setup {
+    id: string
+    createdAt: Date
+    updatedAt: Date
+    public: boolean
+    name: string
+    description?: string | null
+    hidAt?: Date | null
+    hidReason?: string | null
+    user: User
+    entries: SetupEntryView[]
+    images?: SetupImage[]
+    tags?: string[]
+    coauthors?: { note?: string | null; user: User }[]
+    points?: SetupPoint[]
+    failedItemsCount?: number
+}
+
+export interface SetupDraft {
+    id: string
+    createdAt: Date
+    updatedAt: Date
+    setupId: string | null
+    revision: number
+    content: SetupDraftContent
+}
+
+export interface SetupDraftSummary {
+    id: string
+    createdAt: Date
+    updatedAt: Date
+    setupId: string | null
+    revision: number
+    name: string
+    description: string
+    itemCount: number
+}
+
+export interface Feedback {
+    id: number
+    createdAt: Date
+    fingerprint: string
+    contextPath: string | null
+    comment: string
+    isClosed: boolean
+}
 
 export const userSettingsUpdateSchema = z.object({
     showPrivateSetups: z.boolean().optional(),
@@ -72,24 +132,6 @@ export const usersUpdateSchema = z.object({
     links: z.string().array().max(8, 'リンクは最大 8 個です。').nullable().optional(),
 })
 
-const usersPublicSchema = z.object({
-    id: z.string(),
-    username: z.string(),
-    createdAt: z.date().optional(),
-    name: z.string(),
-    image: z.string().nullable(),
-    bio: z.string().nullable().optional(),
-    links: z.string().array().nullable().optional(),
-    banned: z.boolean().nullable().optional(),
-    banReason: z.string().nullable().optional(),
-    banExpires: z.date().nullable().optional(),
-    badges: userBadgesPublicSchema.array().optional(),
-    publisherOwnerships: publisherOwnershipPublicSchema.array().optional(),
-})
-export type User = z.infer<typeof usersPublicSchema>
-
-export type SetupEntryShapekey = z.infer<typeof setupEntryShapekeysSchema>
-
 const setupEntriesInsertSchema = z.object({
     id: z.string().min(1).optional(),
     itemId: z.string().min(1),
@@ -99,47 +141,36 @@ const setupEntriesInsertSchema = z.object({
     shapekeys: setupEntryShapekeysSchema.array().max(64).optional(),
 })
 
-const setupTagsInsertSchema = z.object({
-    tag: z.string().min(1, 'タグは 1 文字以上必要です。').max(32, 'タグは最大 32 文字です。'),
-})
-
-const setupImagesPublicSchema = z.object({
-    id: z.string(),
-    position: z.number().int().min(0),
-    objectKey: z.string(),
-    width: z.number().int(),
-    height: z.number().int(),
-    themeColors: z.string().array().nullable().optional(),
-    contentType: z.string().nullable().optional(),
-    size: z.number().int().nullable().optional(),
-    etag: z.string().nullable().optional(),
-    url: z.string().min(1),
-})
-
-const setupImageMetadataSchema = setupDraftImageMetadataSchema
-export type SetupImageMetadata = z.infer<typeof setupImageMetadataSchema>
-
-export type SetupPoint = z.infer<typeof setupPointSchema>
-
-const setupCoauthorsInsertSchema = z.object({
-    userId: z.string(),
-    note: z.string().max(140, 'ノートは最大 140 文字です。').nullable().optional(),
-})
-const setupCoauthorsPublicSchema = z.object({
-    note: z.string().nullable().optional(),
-    user: usersPublicSchema,
-})
-
 const setupNameSchema = z
     .string()
     .min(1, 'セットアップ名は 1 文字以上必要です。')
     .max(64, 'セットアップ名は最大 64 文字です。')
 const setupDescriptionSchema = z.string().max(512, '説明文は最大 512 文字です。').nullable()
+const setupItemsSchema = setupEntriesInsertSchema
+    .array()
+    .min(1, 'アイテムは1個以上必要です。')
+    .max(MAX_ITEMS_PER_SETUP, `アイテムは最大 ${MAX_ITEMS_PER_SETUP} 個です。`)
 const setupRelationsSchema = {
-    tags: setupTagsInsertSchema.array().max(8, 'タグは最大 8 個です。').optional(),
+    tags: z
+        .object({
+            tag: z
+                .string()
+                .min(1, 'タグは 1 文字以上必要です。')
+                .max(32, 'タグは最大 32 文字です。'),
+        })
+        .array()
+        .max(8, 'タグは最大 8 個です。')
+        .optional(),
     images: z.string().min(1).array().max(4, '画像は最大 4 個です。').optional(),
-    imageMetadata: z.record(z.string(), setupImageMetadataSchema).optional(),
-    coauthors: setupCoauthorsInsertSchema.array().max(8, '共同作者は最大 8 人です。').optional(),
+    imageMetadata: z.record(z.string(), setupDraftImageMetadataSchema).optional(),
+    coauthors: z
+        .object({
+            userId: z.string(),
+            note: z.string().max(140, 'ノートは最大 140 文字です。').nullable().optional(),
+        })
+        .array()
+        .max(8, '共同作者は最大 8 人です。')
+        .optional(),
     points: setupPointSchema.array().max(128).optional(),
 } as const
 
@@ -149,10 +180,7 @@ export const setupsInsertSchema = z.object({
     description: setupDescriptionSchema.optional(),
     ...setupRelationsSchema,
     points: setupPointSchema.array().max(128).default([]),
-    items: setupEntriesInsertSchema
-        .array()
-        .min(1, 'アイテムは1個以上必要です。')
-        .max(MAX_ITEMS_PER_SETUP, `アイテムは最大 ${MAX_ITEMS_PER_SETUP} 個です。`),
+    items: setupItemsSchema,
 })
 
 export const setupsUpdateSchema = z.object({
@@ -160,32 +188,8 @@ export const setupsUpdateSchema = z.object({
     name: setupNameSchema.optional(),
     description: setupDescriptionSchema.optional(),
     ...setupRelationsSchema,
-    items: setupEntriesInsertSchema
-        .array()
-        .min(1, 'アイテムは1個以上必要です。')
-        .max(MAX_ITEMS_PER_SETUP, `アイテムは最大 ${MAX_ITEMS_PER_SETUP} 個です。`),
+    items: setupItemsSchema,
 })
-
-const setupsPublicSchema = z.object({
-    id: z.string(),
-    createdAt: z.date(),
-    updatedAt: z.date(),
-    public: z.boolean(),
-    name: z.string(),
-    description: z.string().nullable().optional(),
-    hidAt: z.date().nullable().optional(),
-    hidReason: z.string().nullable().optional(),
-    user: usersPublicSchema,
-    entries: setupEntryPublicSchema.array(),
-    images: setupImagesPublicSchema.array().optional(),
-    tags: z.string().array().optional(),
-    coauthors: setupCoauthorsPublicSchema.array().optional(),
-    points: setupPointSchema.array().optional(),
-    failedItemsCount: z.number().min(0).optional(),
-})
-export type Setup = z.infer<typeof setupsPublicSchema>
-
-export { setupComposeFormSchema, setupDraftContentSchema, setupPointSchema }
 
 export const setupDraftsUpdateSchema = z.object({
     expectedRevision: z.number().int().min(0),
@@ -194,20 +198,6 @@ export const setupDraftsUpdateSchema = z.object({
         points: setupComposeFormSchema.shape.points.optional(),
     }),
 })
-const setupDraftsPublicSchema = z.object({
-    id: z.string(),
-    createdAt: z.date(),
-    updatedAt: z.date(),
-    setupId: z.string().nullable(),
-    revision: z.number().int().min(1),
-    content: setupDraftContentSchema,
-})
-const setupDraftSummarySchema = setupDraftsPublicSchema
-    .omit({ content: true })
-    .extend({ name: z.string(), description: z.string(), itemCount: z.number().int().min(0) })
-export type { SetupDraftContent }
-export type SetupDraft = z.infer<typeof setupDraftsPublicSchema>
-export type SetupDraftSummary = z.infer<typeof setupDraftSummarySchema>
 
 export const feedbacksInsertSchema = z.object({
     comment: z
@@ -216,21 +206,21 @@ export const feedbacksInsertSchema = z.object({
         .max(1000, 'コメントは最大 1000 文字です。'),
     contextPath: z.string().nullable().optional(),
 })
-const feedbacksPublicSchema = z.object({
-    id: z.number().int(),
-    createdAt: z.date(),
-    fingerprint: z.string(),
-    contextPath: z.string().nullable(),
-    comment: z.string(),
-    isClosed: z.boolean(),
-})
-export type Feedback = z.infer<typeof feedbacksPublicSchema>
 
 const reportCommentSchema = z
     .string()
     .max(1000, 'コメントは最大 1000 文字です。')
     .nullable()
     .optional()
+const setupOrUserReportFields = {
+    spam: z.boolean().default(false),
+    hate: z.boolean().default(false),
+    infringe: z.boolean().default(false),
+    badImage: z.boolean().default(false),
+    other: z.boolean().default(false),
+    comment: reportCommentSchema,
+} as const
+
 export const itemReportsInsertSchema = z
     .object({
         itemId: z.string(),
@@ -241,26 +231,13 @@ export const itemReportsInsertSchema = z
     })
     .refine((data) => data.nameError || data.irrelevant || data.other)
 
-const setupOrUserReportFields = {
-    spam: z.boolean().default(false),
-    hate: z.boolean().default(false),
-    infringe: z.boolean().default(false),
-    badImage: z.boolean().default(false),
-    other: z.boolean().default(false),
-    comment: reportCommentSchema,
-} as const
-
 export const setupReportsInsertSchema = z
     .object({ setupId: z.string(), ...setupOrUserReportFields })
     .refine((data) => data.spam || data.hate || data.infringe || data.badImage || data.other)
+
 export const userReportsInsertSchema = z
     .object({ reporteeId: z.string(), ...setupOrUserReportFields })
     .refine((data) => data.spam || data.hate || data.infringe || data.badImage || data.other)
-
-const reportUpdateSchema = z.object({ isResolved: z.boolean().optional() })
-export const itemReportsUpdateSchema = reportUpdateSchema
-export const setupReportsUpdateSchema = reportUpdateSchema
-export const userReportsUpdateSchema = reportUpdateSchema
 
 export const auditActionTypeSchema = z.enum([
     'user_ban',
@@ -301,16 +278,15 @@ export const auditLogsInsertSchema = z.object({
     targetId: z.string().nullable().optional(),
     details: z.string().nullable().optional(),
 })
-const auditLogsPublicSchema = z.object({
-    id: z.number().int(),
-    createdAt: z.date(),
-    action: auditActionTypeSchema,
-    targetType: auditTargetTypeSchema,
-    targetId: z.string().nullable(),
-    details: z.string().nullable(),
-    user: usersPublicSchema.nullable(),
-})
-export type AuditLog = z.infer<typeof auditLogsPublicSchema>
+export interface AuditLog {
+    id: number
+    createdAt: Date
+    action: AuditActionType
+    targetType: z.infer<typeof auditTargetTypeSchema>
+    targetId: string | null
+    details: string | null
+    user: User | null
+}
 
 export interface EmailAttachmentMetadata {
     filename: string | null
@@ -319,19 +295,18 @@ export interface EmailAttachmentMetadata {
     disposition?: 'attachment' | 'inline' | null
     contentId?: string
 }
-const emailsPublicSchema = z.object({
-    id: z.number().int(),
-    messageId: z.string(),
-    subject: z.string().nullable(),
-    fromAddress: z.string(),
-    fromName: z.string().nullable(),
-    toAddress: z.string(),
-    snippet: z.string().nullable(),
-    isRead: z.boolean(),
-    isArchived: z.boolean(),
-    receivedAt: z.date(),
-})
-export type Email = z.infer<typeof emailsPublicSchema>
+export interface Email {
+    id: number
+    messageId: string
+    subject: string | null
+    fromAddress: string
+    fromName: string | null
+    toAddress: string
+    snippet: string | null
+    isRead: boolean
+    isArchived: boolean
+    receivedAt: Date
+}
 
 const notificationTypeSchema = z.enum([
     'system_announcement',

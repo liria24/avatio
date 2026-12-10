@@ -11,7 +11,6 @@ export default authedSessionEventHandler(
         })
         if (!(await getPublisherRepository().deleteOwnership(id, session.user.id)))
             throw serverError.notFound()
-
         await invalidateUserContentCache(event, db, session.user.id, 'publisher ownership removed')
         return { success: true }
     },

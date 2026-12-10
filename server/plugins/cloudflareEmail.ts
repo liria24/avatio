@@ -13,8 +13,7 @@ export default defineNitroPlugin((nitroApp) => {
             raw,
             rawSize: message.rawSize,
         })
-
-        await createBackgroundScope('email').db.insert(emails).values(row).onConflictDoNothing()
+        await useDB().insert(emails).values(row).onConflictDoNothing()
         log.info(`Stored inbound email ${row.messageId}`)
     })
 })

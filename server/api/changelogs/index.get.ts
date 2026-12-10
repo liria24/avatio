@@ -18,87 +18,50 @@ const query = z.object({
         .default(CHANGELOGS_API_DEFAULT_LIMIT),
     lang: z.enum(locales).optional().default('ja'),
 })
-
 const parse = createMarkdownParser({ plugins: [breaks()] })
 
 export default promiseEventHandler(async ({ event, db }) => {
     const { q, sort, userId, page, limit, lang } = await validateQuery(query)
-
     const offset = (page - 1) * limit
-
     const data = await db.query.changelogs.findMany({
-        extras: {
-            count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)`,
-        },
+        extras: { count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)` },
         limit,
         offset,
-        orderBy: {
-            createdAt: sort,
-        },
+        orderBy: { createdAt: sort },
         where: {
-            RAW: (table) => (q ? searchText(table.title, q) : EmptyFilter),
+            RAW: (t) => (q ? searchText(t.title, q) : EmptyFilter),
             authors: userId ? { userId: { eq: userId } } : EmptyFilter,
         },
-        columns: {
-            slug: true,
-            createdAt: true,
-            updatedAt: true,
-            title: true,
-            markdown: true,
-        },
+        columns: { slug: true, createdAt: true, updatedAt: true, title: true, markdown: true },
         with: {
-            i18n: {
-                columns: {
-                    locale: true,
-                    title: true,
-                    markdown: true,
-                    aiGenerated: true,
-                },
-            },
+            i18n: { columns: { locale: true, title: true, markdown: true, aiGenerated: true } },
             authors: {
                 with: {
                     user: {
-                        columns: {
-                            id: true,
-                            username: true,
-                            name: true,
-                            image: true,
-                        },
-                        with: {
-                            badges: {
-                                columns: {
-                                    badge: true,
-                                    createdAt: true,
-                                },
-                            },
-                        },
+                        columns: { id: true, username: true, name: true, image: true },
+                        with: { badges: { columns: { badge: true, createdAt: true } } },
                     },
                 },
             },
         },
     })
-
-    const result = {
+    applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.changelogs])
+    return {
         data: await Promise.all(
-            data.map(async (changelog) => {
-                const i18nData = changelog.i18n.find((i18n) => i18n.locale === lang)
-                const tree = await parse(i18nData?.markdown || changelog.markdown)
-
+            data.map(async (c) => {
+                const i18nData = c.i18n.find((i) => i.locale === lang)
                 return {
-                    slug: changelog.slug,
-                    createdAt: changelog.createdAt,
-                    updatedAt: changelog.updatedAt,
-                    title: i18nData?.title || changelog.title,
-                    authors: changelog.authors.map((author) => author.user),
+                    slug: c.slug,
+                    createdAt: c.createdAt,
+                    updatedAt: c.updatedAt,
+                    title: i18nData?.title || c.title,
+                    authors: c.authors.map((a) => a.user),
                     aiGenerated: i18nData?.aiGenerated || false,
                     fallbacked: lang !== 'ja' && !i18nData,
-                    tree,
+                    tree: await parse(i18nData?.markdown || c.markdown),
                 }
             }),
         ),
         pagination: createPagination(data[0]?.count || 0, page, limit, offset),
     }
-
-    applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.changelogs])
-    return result
 })

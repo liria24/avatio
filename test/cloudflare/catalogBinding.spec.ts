@@ -26,12 +26,12 @@ beforeAll(async () => {
             },
         }),
     )
-    const binding = (await miniflare.getD1Database('APP_DB')) as unknown as D1Database
-    const db = drizzle(binding, { relations })
-    // Fresh synthetic database only. This does not establish deployment ledger compatibility.
+    const db = drizzle((await miniflare.getD1Database('APP_DB')) as unknown as D1Database, {
+        relations,
+    })
     await migrate(db, { migrationsFolder: 'drizzle' })
-    repository = new SQLiteCatalogRepository(db, async (queries) =>
-        queries.length ? await db.batch([queries[0]!, ...queries.slice(1)]) : [],
+    repository = new SQLiteCatalogRepository(db, async (q) =>
+        q.length ? await db.batch([q[0]!, ...q.slice(1)]) : [],
     )
 })
 afterAll(async () => {
@@ -39,21 +39,21 @@ afterAll(async () => {
 })
 
 it('runs the owned Catalog repository against real local D1 bindings', async () => {
-    const reference = {
+    const ref = {
         providerKey: 'github',
         externalId: 'fixture/catalog',
         canonicalUrl: 'https://github.com/fixture/catalog',
     }
-    const created = await repository.ensureSource(reference)
+    const created = await repository.ensureSource(ref)
     expect(created).toMatchObject({
         providerKey: 'github',
-        externalId: reference.externalId,
+        externalId: ref.externalId,
         primary: true,
         availability: 'unknown',
         syncState: 'stale',
     })
     expect(created.nextCheckAt).toBeInstanceOf(Date)
-    expect((await repository.ensureSource(reference)).itemId).toBe(created.itemId)
+    expect((await repository.ensureSource(ref)).itemId).toBe(created.itemId)
     expect((await repository.findItem(created.itemId))?.id).toBe(created.itemId)
     await repository.observeProviderAdmissionOptions(
         'fixture',
@@ -84,45 +84,29 @@ it('runs the owned Catalog repository against real local D1 bindings', async () 
     })
 })
 
-it('keeps authored-content cache writes inside the prefix without changing retained KV keys', async () => {
+it('keeps authored-content cache writes prefixed and preserves retained KV keys', async () => {
     const binding = await miniflare.getKVNamespace('CONTENT_CACHE')
+    const kv = (base: string) =>
+        createStorage({ driver: kvDriver({ binding: binding as unknown as KVNamespace, base }) })
     await binding.put('retained-key', 'retained-content')
-    const storage = createStorage({
-        driver: kvDriver({
-            binding: binding as unknown as KVNamespace,
-            base: 'authored-content:v1:fixture:development',
-        }),
-    })
+    const base = 'authored-content:v1:liria24/avatio:development'
+    const [scoped, preview, retained] = [
+        kv('authored-content:v1:fixture:development'),
+        kv(getContentCachePrefix('development')),
+        kv(base),
+    ]
     try {
-        await storage.setItem('manifest', { revision: 'fixture-commit' })
-        expect(await storage.getItem('manifest')).toEqual({ revision: 'fixture-commit' })
+        await scoped.setItem('manifest', { revision: 'fixture-commit' })
+        expect(await scoped.getItem('manifest')).toEqual({ revision: 'fixture-commit' })
         expect(await binding.get('retained-key')).toBe('retained-content')
-        expect((await binding.list()).keys.map((key) => key.name)).toEqual(
+        expect((await binding.list()).keys.map((k) => k.name)).toEqual(
             expect.arrayContaining([
                 'retained-key',
                 'authored-content:v1:fixture:development:manifest',
             ]),
         )
-        await storage.removeItem('manifest')
+        await scoped.removeItem('manifest')
         expect(await binding.get('retained-key')).toBe('retained-content')
-    } finally {
-        await storage.dispose()
-    }
-})
-
-it('retains development content cache keys when moving from Preview to Worker', async () => {
-    const binding = await miniflare.getKVNamespace('CONTENT_CACHE')
-    const base = 'authored-content:v1:liria24/avatio:development'
-    const storage = (prefix: string) =>
-        createStorage({
-            driver: kvDriver({
-                binding: binding as unknown as KVNamespace,
-                base: prefix,
-            }),
-        })
-    const preview = storage(getContentCachePrefix('development')),
-        retained = storage(base)
-    try {
         await preview.setItem('manifest', { revision: 'preview' })
         await retained.setItem('manifest', { revision: 'retained' })
         expect(await preview.getItem('manifest')).toEqual({ revision: 'preview' })
@@ -134,6 +118,6 @@ it('retains development content cache keys when moving from Preview to Worker', 
         expect(getContentCachePrefix('development')).toBe(`${base}:preview:development`)
         expect(getContentCachePrefix('production')).toBe('authored-content:v1:liria24/avatio:main')
     } finally {
-        await Promise.all([preview.dispose(), retained.dispose()])
+        await Promise.all([scoped.dispose(), preview.dispose(), retained.dispose()])
     }
 })

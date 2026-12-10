@@ -16,21 +16,17 @@ const query = z.object({
 
 export default promiseEventHandler(async ({ event, db }) => {
     const { q, orderBy, sort, limit } = await validateQuery(query)
-
-    const sortFn = sort === 'asc' ? asc : desc
-    const orderByFn = orderBy === 'name' ? setupTags.tag : sql<number>`count(*)`
-
     const data = await db
-        .select({
-            tag: setupTags.tag,
-            count: sql<number>`CAST(COUNT(*) AS INTEGER)`,
-        })
+        .select({ tag: setupTags.tag, count: sql<number>`CAST(COUNT(*) AS INTEGER)` })
         .from(setupTags)
         .groupBy(setupTags.tag)
         .limit(limit)
-        .orderBy(sortFn(orderByFn))
+        .orderBy(
+            (sort === 'asc' ? asc : desc)(
+                orderBy === 'name' ? setupTags.tag : sql<number>`count(*)`,
+            ),
+        )
         .where(q ? searchText(setupTags.tag, q) : undefined)
-
     applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.setups])
     return data
 })

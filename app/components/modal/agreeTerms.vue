@@ -2,23 +2,23 @@
 import type { LegalDocument } from '@avatio/core/legal'
 import type { AvatioContentPage } from '@avatio/nuxt/runtime/content'
 
-interface Props {
+const { documents } = defineProps<{
     documents: { document: LegalDocument; agreement: 'initial' | 'updated' }[]
-}
-const { documents } = defineProps<Props>()
-const documentIds = computed(() => documents.map(({ document }) => document))
-const needsTerms = computed(() => documentIds.value.includes('terms'))
-const needsPrivacyPolicy = computed(() => documentIds.value.includes('privacy-policy'))
-const hasInitial = computed(() => documents.some(({ agreement }) => agreement === 'initial'))
-const hasUpdated = computed(() => documents.some(({ agreement }) => agreement === 'updated'))
-
+}>()
 const emit = defineEmits(['close'])
 
 const { t, locale } = useI18n()
 const { agree } = useTermsAgreement()
+const requestFetch = useRequestFetch()
 const isAgreeing = ref(false)
 const failure = ref(false)
-const requestFetch = useRequestFetch()
+
+const documentIds = computed(() => documents.map(({ document }) => document))
+const needsTerms = computed(() => documentIds.value.includes('terms'))
+const needsPrivacy = computed(() => documentIds.value.includes('privacy-policy'))
+const hasInitial = computed(() => documents.some(({ agreement }) => agreement === 'initial'))
+const hasUpdated = computed(() => documents.some(({ agreement }) => agreement === 'updated'))
+
 const {
     data: pages,
     error,
@@ -37,28 +37,31 @@ const {
             })),
         ),
     {
-        // A rejected acceptance must refetch even while the app is still hydrating.
         getCachedData: (key, nuxtApp, { cause }) =>
             cause === 'initial' && nuxtApp.isHydrating ? nuxtApp.payload.data[key] : undefined,
     },
 )
 
-const title = computed(() => {
-    if (hasInitial.value && hasUpdated.value) return t('modal.agreeTerms.mixed.title')
-    if (hasInitial.value) return t('modal.agreeTerms.initial.title')
-    if (needsTerms.value && needsPrivacyPolicy.value) return t('modal.agreeTerms.title.both')
-    if (needsPrivacyPolicy.value) return t('modal.agreeTerms.title.privacy')
-    return t('modal.agreeTerms.title.terms')
-})
-const description = computed(() => {
-    if (hasInitial.value && hasUpdated.value) return t('modal.agreeTerms.mixed.description')
-    if (hasInitial.value) return t('modal.agreeTerms.initial.description')
-    if (needsTerms.value && needsPrivacyPolicy.value) return t('modal.agreeTerms.description.both')
-    if (needsPrivacyPolicy.value) return t('modal.agreeTerms.description.privacy')
-    return t('modal.agreeTerms.description.terms')
-})
+const copyFor = (kind: 'title' | 'description') => {
+    if (hasInitial.value && hasUpdated.value) return t(`modal.agreeTerms.mixed.${kind}`)
+    if (hasInitial.value) return t(`modal.agreeTerms.initial.${kind}`)
+    const scope =
+        needsTerms.value && needsPrivacy.value ? 'both' : needsPrivacy.value ? 'privacy' : 'terms'
+    return t(`modal.agreeTerms.${kind}.${scope}`)
+}
+const title = computed(() => copyFor('title'))
+const description = computed(() => copyFor('description'))
 const intro = computed(() =>
-    hasInitial.value ? t('modal.agreeTerms.initial.intro') : t('modal.agreeTerms.intro'),
+    t(hasInitial.value ? 'modal.agreeTerms.initial.intro' : 'modal.agreeTerms.intro'),
+)
+const reviewLinks = computed(() =>
+    [
+        needsTerms.value && { path: '/terms', label: t('modal.agreeTerms.reviewTerms') },
+        needsPrivacy.value && {
+            path: '/privacy-policy',
+            label: t('modal.agreeTerms.reviewPrivacy'),
+        },
+    ].filter((l): l is { path: string; label: string } => Boolean(l)),
 )
 
 const agreeAndClose = async () => {
@@ -74,8 +77,8 @@ const agreeAndClose = async () => {
             })),
         )
         emit('close')
-    } catch (error) {
-        console.error('Failed to update terms agreement:', error)
+    } catch (err) {
+        console.error('Failed to update terms agreement:', err)
         failure.value = true
         await refresh()
     } finally {
@@ -89,34 +92,16 @@ const agreeAndClose = async () => {
         :title
         :close="false"
         :dismissible="false"
-        :ui="{
-            header: 'p-4 sm:p-4 min-h-0',
-            body: 'p-4 sm:p-4 flex flex-col items-start gap-3',
-            footer: 'p-4 sm:p-4',
-            content: 'max-w-xl p-4 sm:p-8 rounded-2xl divide-y-0',
-            close: 'sm:top-6 sm:right-6',
-        }"
+        :ui="{ ...MODAL_DIALOG_UI, body: 'p-4 sm:p-4 flex flex-col items-start gap-3' }"
     >
         <template #body>
-            <p class="text-toned text-sm">
-                {{ intro }}
-                <br />
-                {{ description }}
-            </p>
+            <p class="text-toned text-sm">{{ intro }}<br />{{ description }}</p>
             <UButton
-                v-if="needsTerms"
-                :to="$localePath({ path: '/terms' })"
+                v-for="link in reviewLinks"
+                :key="link.path"
+                :to="$localePath({ path: link.path })"
                 target="_blank"
-                :label="$t('modal.agreeTerms.reviewTerms')"
-                variant="link"
-                color="neutral"
-                class="p-0"
-            />
-            <UButton
-                v-if="needsPrivacyPolicy"
-                :to="$localePath({ path: '/privacy-policy' })"
-                target="_blank"
-                :label="$t('modal.agreeTerms.reviewPrivacy')"
+                :label="link.label"
                 variant="link"
                 color="neutral"
                 class="p-0"
@@ -135,7 +120,6 @@ const agreeAndClose = async () => {
                 </details>
             </div>
         </template>
-
         <template #footer>
             <UButton
                 :label="$t('modal.agreeTerms.agree')"

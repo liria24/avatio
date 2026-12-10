@@ -1,5 +1,5 @@
-import { createError } from '@nuxt/nitro-server/h3'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createError } from 'nitro/h3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { z } from 'zod'
 
 import sanitizeObject from '../../../server/utils/sanitizeObject'
@@ -9,14 +9,15 @@ import { draftContent } from '../../helpers/seeds'
 
 let body: unknown
 beforeEach(() => {
-    Object.entries({
+    for (const [k, v] of Object.entries({
         sanitizeObject,
         createError,
         useEvent: () => ({}),
         logger: () => ({ error: vi.fn() }),
         readValidatedBody: (_event: unknown, validate: (value: unknown) => unknown) =>
             validate(body),
-    }).forEach(([name, value]) => vi.stubGlobal(name, value))
+    }))
+        vi.stubGlobal(k, v)
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -36,10 +37,12 @@ describe('raw text request validation', () => {
         const setup = await validateBody(setupsInsertSchema)
         body = setup
         expect(await validateBody(setupsInsertSchema)).toEqual(setup)
-        expect(setup.name).toBe(text)
-        expect(setup.description).toBe(text)
-        expect(setup.items[0]!.note).toBe(text)
-        expect(setup.items[0]!.shapekeys![0]!.name).toBe(text)
+        expect([
+            setup.name,
+            setup.description,
+            setup.items[0]!.note,
+            setup.items[0]!.shapekeys![0]!.name,
+        ]).toEqual([text, text, text, text])
         body = {
             expectedRevision: 0,
             setupId: null,
@@ -48,16 +51,15 @@ describe('raw text request validation', () => {
         const draft = await validateBody(setupDraftsUpdateSchema)
         body = draft
         expect(await validateBody(setupDraftsUpdateSchema)).toEqual(draft)
-        expect(draft.content.name).toBe(text)
-        expect(draft.content.description).toBe(text)
+        expect([draft.content.name, draft.content.description]).toEqual([text, text])
     })
-    it('applies schema bounds to the raw string instead of a stripped or expanded representation', async () => {
+
+    it('enforces raw length bounds, drops unsafe keys, and supports explicit HTML sanitization', async () => {
         body = { name: '&'.repeat(64), items: [{ itemId: 'item' }] }
         expect((await validateBody(setupsInsertSchema)).name).toBe('&'.repeat(64))
-        body = { name: '<script>' + 'x'.repeat(65) + '</script>', items: [{ itemId: 'item' }] }
+        body = { name: `<script>${'x'.repeat(65)}</script>`, items: [{ itemId: 'item' }] }
         await expect(validateBody(setupsInsertSchema)).rejects.toMatchObject({ statusCode: 400 })
-    })
-    it('retains recursive unsafe-key filtering while preserving plain text', async () => {
+
         body = JSON.parse(
             '{"__proto__":{"polluted":true},"constructor":{},"prototype":{},"nested":{"constructor":{},"text":"A & B"},"array":[{"__proto__":{},"text":"<b>literal</b>"}]}',
         )
@@ -66,8 +68,7 @@ describe('raw text request validation', () => {
             array: [{ text: '<b>literal</b>' }],
         })
         expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
-    })
-    it('preserves explicit HTML sanitization', async () => {
+
         body = { html: '<p onclick="alert(1)">A & B</p><script>alert(1)</script>' }
         expect(await validateBody(z.object({ html: z.string() }), { sanitize: true })).toEqual({
             html: '<p>A &amp; B</p>',

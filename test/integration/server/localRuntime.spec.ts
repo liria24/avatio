@@ -9,7 +9,7 @@ import { SQLiteCatalogRepository, SQLitePublisherRepository } from '@avatio/clou
 import type { D1Database } from '@cloudflare/workers-types'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test'
 import { getPlatformProxy } from 'wrangler'
 
 import { getLocalAuthSecret } from '../../../config/localDevelopment'
@@ -49,10 +49,10 @@ describe('local D1 runtime', () => {
             await rm(directory, { force: true, recursive: true })
     })
 
-    it('shares the CLI database, enforces foreign keys and persists across restarts', async () => {
+    it('shares the CLI database, enforces foreign keys, persists across restarts, and shares one secret', async () => {
         expect(
             await proxy.env.APP_DB.prepare('SELECT count(*) AS count FROM d1_migrations').first(),
-        ).toEqual({ count: 18 })
+        ).toEqual({ count: 20 })
         expect(await proxy.env.APP_DB.prepare('PRAGMA foreign_keys').first()).toEqual({
             foreign_keys: 1,
         })
@@ -67,10 +67,8 @@ describe('local D1 runtime', () => {
         )
         expect(
             await proxy.env.APP_DB.prepare('SELECT count(*) AS count FROM d1_migrations').first(),
-        ).toEqual({ count: 18 })
-    }, 120_000)
+        ).toEqual({ count: 20 })
 
-    it('shares one secret across concurrent Node processes', async () => {
         const moduleUrl = pathToFileURL(join(process.cwd(), 'config', 'localDevelopment.ts')).href
         const script = `import { getLocalAuthSecret } from ${JSON.stringify(moduleUrl)}; process.stdout.write(getLocalAuthSecret(${JSON.stringify(directory)}))`
         const results = await Promise.all(
@@ -81,7 +79,7 @@ describe('local D1 runtime', () => {
         expect(new Set(results.map(({ stdout }) => stdout))).toEqual(
             new Set([(await readFile(join(directory, '.data/local-auth-secret'), 'utf8')).trim()]),
         )
-    })
+    }, 120_000)
 
     it('promotes exactly one first successful user, including concurrent signups', async () => {
         await expect(
@@ -100,10 +98,8 @@ describe('local D1 runtime', () => {
             })
         await Promise.all([insert('first'), insert('second')])
         const firstUsers = await db.select({ id: users.id, role: users.role }).from(users)
-        expect(firstUsers.filter((user) => user.role === 'admin')).toHaveLength(1)
-        await db
-            .delete(users)
-            .where(eq(users.id, firstUsers.find((user) => user.role === 'admin')!.id))
+        expect(firstUsers.filter((u) => u.role === 'admin')).toHaveLength(1)
+        await db.delete(users).where(eq(users.id, firstUsers.find((u) => u.role === 'admin')!.id))
         await insert('third')
         expect(await db.query.users.findFirst({ where: { id: 'third' } })).toMatchObject({
             role: 'user',
@@ -115,7 +111,7 @@ describe('local D1 runtime', () => {
         })
     })
 
-    it('rolls back a failed D1 batch', async () => {
+    it('rolls back failed D1 batches and runs shared Catalog and Publisher repositories', async () => {
         await expect(
             executeAppBatch(db, [
                 db.insert(catalogItems).values({ id: 'rolled-back' }),
@@ -136,11 +132,8 @@ describe('local D1 runtime', () => {
                 .from(catalogItems)
                 .where(eq(catalogItems.id, 'rolled-back')),
         ).toEqual([])
-    })
 
-    it('runs the shared Catalog and Publisher repositories on D1', async () => {
-        const executeBatch = (queries: Parameters<typeof executeAppBatch>[1]) =>
-            executeAppBatch(db, queries)
+        const executeBatch = (q: Parameters<typeof executeAppBatch>[1]) => executeAppBatch(db, q)
         const catalog = new SQLiteCatalogRepository(db, executeBatch)
         const source = await catalog.ensureSource({
             providerKey: 'github',

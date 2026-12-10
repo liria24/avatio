@@ -2,13 +2,13 @@ import { catalogItems } from '@@/database/schema'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 
-export default promiseEventHandler(async ({ event, db }) => {
-    await requireAdminSession(event)
-    const { id } = await validateParams(z.object({ id: z.string().min(1) }))
-    const { displayNameOverride } = await validateBody(
-        z.object({ displayNameOverride: z.string().max(200).nullable() }),
-        { sanitize: true },
-    )
+export default adminEventHandler(async ({ event, db }) => {
+    const [{ id }, { displayNameOverride }] = await Promise.all([
+        validateParams(z.object({ id: z.string().min(1) })),
+        validateBody(z.object({ displayNameOverride: z.string().max(200).nullable() }), {
+            sanitize: true,
+        }),
+    ])
     const [item] = await db
         .update(catalogItems)
         .set({ displayNameOverride })

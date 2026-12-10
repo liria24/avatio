@@ -1,9 +1,6 @@
 <script setup lang="ts">
 const { t } = useI18n()
-
-definePageMeta({
-    auth: 'guest',
-})
+definePageMeta({ auth: 'guest' })
 useSeo({
     title: t('login'),
     description: t('modal.login.title'),
@@ -13,7 +10,5 @@ useSeo({
 </script>
 
 <template>
-    <div class="flex h-full w-full flex-col items-center justify-center gap-10">
-        <UserLogin />
-    </div>
+    <div class="flex h-full w-full flex-col items-center justify-center gap-10"><UserLogin /></div>
 </template>

@@ -14,6 +14,20 @@ export interface SetupQueryResult {
     sourceIds: string[]
 }
 
+const notBanned = () => ({ OR: [{ banned: { eq: false } }, { banned: { isNull: true as const } }] })
+const USER_WITH_BADGES = {
+    columns: {
+        id: true,
+        username: true,
+        createdAt: true,
+        name: true,
+        image: true,
+        bio: true,
+        links: true,
+    },
+    with: { badges: { columns: { badge: true, createdAt: true } } },
+} as const
+
 export const projectSetupEntry = (entry: {
     id: string
     position: number
@@ -29,7 +43,7 @@ export const projectSetupEntry = (entry: {
     category: resolveEffectiveCategory({
         setupOverride: entry.categoryOverride,
         catalogOverride: entry.item.categoryOverride,
-        primarySourceCategory: entry.item.sources.find((source) => source.primary)?.mappedCategory,
+        primarySourceCategory: entry.item.sources.find((s) => s.primary)?.mappedCategory,
     }),
     categoryOverride: entry.categoryOverride,
     unsupported: entry.unsupported,
@@ -44,10 +58,7 @@ export const querySetupProjection = async (
     includeItemPoints = false,
 ): Promise<SetupQueryResult | null> => {
     const data = await db.query.setups.findFirst({
-        where: {
-            id: { eq: id },
-            user: { OR: [{ banned: { eq: false } }, { banned: { isNull: true } }] },
-        },
+        where: { id: { eq: id }, user: notBanned() },
         columns: {
             id: true,
             userId: true,
@@ -60,18 +71,7 @@ export const querySetupProjection = async (
             hidReason: true,
         },
         with: {
-            user: {
-                columns: {
-                    id: true,
-                    username: true,
-                    createdAt: true,
-                    name: true,
-                    image: true,
-                    bio: true,
-                    links: true,
-                },
-                with: { badges: { columns: { badge: true, createdAt: true } } },
-            },
+            user: USER_WITH_BADGES,
             entries: {
                 columns: {
                     id: true,
@@ -99,42 +99,23 @@ export const querySetupProjection = async (
                     etag: true,
                 },
             },
-            points: {
-                columns: {
-                    id: true,
-                    imageId: true,
-                    setupEntryId: true,
-                    x: true,
-                    y: true,
-                },
-            },
+            points: { columns: { id: true, imageId: true, setupEntryId: true, x: true, y: true } },
             tags: { columns: { tag: true } },
             coauthors: {
-                where: {
-                    user: { OR: [{ banned: { eq: false } }, { banned: { isNull: true } }] },
-                },
+                where: { user: notBanned() },
                 columns: { note: true },
-                with: {
-                    user: {
-                        columns: {
-                            id: true,
-                            username: true,
-                            createdAt: true,
-                            name: true,
-                            image: true,
-                            bio: true,
-                            links: true,
-                        },
-                        with: { badges: { columns: { badge: true, createdAt: true } } },
-                    },
-                },
+                with: { user: USER_WITH_BADGES },
             },
         },
     })
     if (!data) return null
-    const canView =
-        (!data.hidAt && data.public) || viewer?.role === 'admin' || viewer?.userId === data.userId
-    if (!canView) return null
+    if (!(
+        (!data.hidAt && data.public) ||
+        viewer?.role === 'admin' ||
+        viewer?.userId === data.userId
+    ))
+        return null
+
     const { userId: _userId, entries, points, ...setup } = data
     const projectedEntries = entries
         .toSorted((a, b) => a.position - b.position)
@@ -148,12 +129,10 @@ export const querySetupProjection = async (
             tags: data.tags.map(({ tag }) => tag),
             failedItemsCount:
                 projectedEntries.filter(
-                    (entry) => entry.catalogItem.primarySource?.availability !== 'available',
+                    (e) => e.catalogItem.primarySource?.availability !== 'available',
                 ).length || undefined,
         },
-        catalogItemIds: [...new Set(entries.map((entry) => entry.item.id))],
-        sourceIds: [
-            ...new Set(entries.flatMap((entry) => entry.item.sources.map((source) => source.id))),
-        ],
+        catalogItemIds: [...new Set(entries.map((e) => e.item.id))],
+        sourceIds: [...new Set(entries.flatMap((e) => e.item.sources.map((s) => s.id)))],
     }
 }

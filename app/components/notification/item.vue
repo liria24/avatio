@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import type { Notification } from '#imports'
 
-interface Props {
-    notification: Serialized<Notification>
-}
-const { notification } = defineProps<Props>()
-
-const emit = defineEmits(['click', 'read', 'unread'])
-
+const { notification } = defineProps<{ notification: Serialized<Notification> }>()
+defineEmits(['click', 'read', 'unread'])
 const { locale } = useI18n()
 const { markAsRead, markAsUnread, open: openNotification } = useNotifications()
 const { labels, href } = useNotificationAttributes(notification.type, notification.payload)
 const to = computed(() => href || notification.actionUrl)
+const readLabel = computed(() =>
+    !notification.readAt ? 'notifications.markAsRead' : 'notifications.markAsUnread',
+)
 </script>
 
 <template>
@@ -26,7 +24,6 @@ const to = computed(() => href || notification.actionUrl)
             >
                 {{ labels.title }}
             </NuxtLink>
-
             <div class="flex items-center gap-1">
                 <NuxtTime
                     :datetime="notification.createdAt"
@@ -34,21 +31,9 @@ const to = computed(() => href || notification.actionUrl)
                     :locale
                     class="text-muted p-1 text-xs leading-none text-nowrap"
                 />
-
-                <UTooltip
-                    :text="
-                        !notification.readAt
-                            ? $t('notifications.markAsRead')
-                            : $t('notifications.markAsUnread')
-                    "
-                    :delay-duration="100"
-                >
+                <UTooltip :text="$t(readLabel)" :delay-duration="100">
                     <UButton
-                        :aria-label="
-                            !notification.readAt
-                                ? $t('notifications.markAsRead')
-                                : $t('notifications.markAsUnread')
-                        "
+                        :aria-label="$t(readLabel)"
                         :icon="
                             !notification.readAt ? 'mingcute:mail-open-fill' : 'mingcute:mail-fill'
                         "
@@ -63,7 +48,6 @@ const to = computed(() => href || notification.actionUrl)
                 </UTooltip>
             </div>
         </div>
-
         <div class="flex w-full items-center justify-end-safe gap-2 empty:hidden">
             <p
                 v-if="labels.message"
@@ -72,7 +56,6 @@ const to = computed(() => href || notification.actionUrl)
             >
                 {{ labels.message }}
             </p>
-
             <UButton
                 v-if="to && labels.actionLabel"
                 :to="$localePath({ path: to })"

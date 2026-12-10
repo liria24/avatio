@@ -1,133 +1,97 @@
 <script lang="ts" setup>
 import { useForm } from '@tanstack/vue-form'
 
-type EditableOverride = AdminCatalogItemView & {
-    pendingCategory: ItemCategory
-}
+type EditableOverride = AdminCatalogItemView & { pendingCategory: ItemCategory }
 
-const props = defineProps<{
-    initialOverrides: AdminCatalogItemView[]
-}>()
-
+const props = defineProps<{ initialOverrides: AdminCatalogItemView[] }>()
 const toast = useToast()
 const itemCategory = useItemCategory()
 const categoryOptions = itemCategorySchema.options.map((value) => ({
     label: itemCategory[value].label,
     value,
 }))
-
-const toEditableOverrides = (items: AdminCatalogItemView[]): EditableOverride[] =>
-    items.flatMap((item) =>
-        item.manualCategoryOverride
-            ? [{ ...item, pendingCategory: item.manualCategoryOverride }]
-            : [],
+const toEditable = (items: AdminCatalogItemView[]): EditableOverride[] =>
+    items.flatMap((i) =>
+        i.manualCategoryOverride ? [{ ...i, pendingCategory: i.manualCategoryOverride }] : [],
     )
 
 const overrideForm = useForm({
-    defaultValues: {
-        entries: toEditableOverrides(props.initialOverrides),
-    },
+    defaultValues: { entries: toEditable(props.initialOverrides) },
     onSubmit: () => undefined,
 })
-
-const savingOverrides = reactive(new Set<string>())
-const overrideErrors = reactive(new Map<string, string>())
+const saving = reactive(new Set<string>())
+const errors = reactive(new Map<string, string>())
 const overrideList = useTemplateRef<HTMLElement>('overrideList')
 const overrideSearch = useTemplateRef<HTMLElement>('overrideSearch')
-const overrideAnnouncement = ref('')
+const announcement = ref('')
 const overrideId = useId()
 
 const focusOverride = async (id?: string) => {
     await nextTick()
-    const control = id
+    ;(id
         ? overrideList.value?.querySelector<HTMLElement>(
               `[data-override-id="${CSS.escape(id)}"] [role="combobox"]`,
           )
         : overrideSearch.value?.querySelector<HTMLInputElement>('input')
-    control?.focus()
+    )?.focus()
 }
 
 const addOverride = (item: CatalogItemView) => {
-    if (overrideForm.state.values.entries.some(({ id }) => id === item.id)) return
+    if (overrideForm.state.values.entries.some((e) => e.id === item.id)) return
     overrideForm.pushFieldValue('entries', {
         ...item,
         manualCategoryOverride: null,
         pendingCategory: item.category,
     })
     void focusOverride(item.id)
-    overrideAnnouncement.value = `Added ${item.name}.`
+    announcement.value = `Added ${item.name}.`
 }
 
-const setOverrideCategory = (index: number, pendingCategory: ItemCategory) => {
+const setCategory = (index: number, pendingCategory: ItemCategory) =>
     overrideForm.setFieldValue('entries', (entries) =>
-        entries.map((entry, candidate) =>
-            candidate === index ? { ...entry, pendingCategory } : entry,
-        ),
+        entries.map((e, i) => (i === index ? { ...e, pendingCategory } : e)),
     )
-}
 
-const saveOverride = async (index: number) => {
+const mutateOverride = async (index: number, remove: boolean) => {
     const entry = overrideForm.state.values.entries[index]
     if (!entry) return
-    savingOverrides.add(entry.id)
-    overrideErrors.delete(entry.id)
+    saving.add(entry.id)
+    errors.delete(entry.id)
     try {
         const item = await $fetch<AdminCatalogItemView>(`/api/admin/items/${entry.id}`, {
             method: 'PATCH',
-            body: { categoryOverride: entry.pendingCategory },
+            body: { categoryOverride: remove ? null : entry.pendingCategory },
         })
-        overrideForm.setFieldValue('entries', (entries) =>
-            entries.map((candidate) =>
-                candidate.id === item.id
-                    ? {
-                          ...item,
-                          pendingCategory: item.manualCategoryOverride ?? item.category,
-                      }
-                    : candidate,
-            ),
-        )
-        toast.add({ title: 'Category override saved', color: 'success' })
+        if (remove) {
+            overrideForm.setFieldValue('entries', (list) => list.filter((e) => e.id !== entry.id))
+            const list = overrideForm.state.values.entries
+            void focusOverride(list[Math.min(index, list.length - 1)]?.id)
+            announcement.value = `Removed ${entry.name}.`
+        } else {
+            overrideForm.setFieldValue('entries', (list) =>
+                list.map((c) =>
+                    c.id === item.id
+                        ? { ...item, pendingCategory: item.manualCategoryOverride ?? item.category }
+                        : c,
+                ),
+            )
+        }
+        toast.add({ title: `Category override ${remove ? 'removed' : 'saved'}`, color: 'success' })
     } catch (error) {
-        console.error('Error saving category override:', error)
-        overrideErrors.set(entry.id, 'Category override save failed. Please try again.')
-        toast.add({ title: 'Category override save failed', color: 'error' })
+        const verb = remove ? 'removal' : 'save'
+        console.error(`Error ${remove ? 'removing' : 'saving'} category override:`, error)
+        errors.set(entry.id, `Category override ${verb} failed. Please try again.`)
+        toast.add({ title: `Category override ${verb} failed`, color: 'error' })
     } finally {
-        savingOverrides.delete(entry.id)
-        if (overrideErrors.has(entry.id)) void focusOverride(entry.id)
-    }
-}
-
-const removeOverride = async (index: number) => {
-    const entry = overrideForm.state.values.entries[index]
-    if (!entry) return
-    savingOverrides.add(entry.id)
-    overrideErrors.delete(entry.id)
-    try {
-        await $fetch(`/api/admin/items/${entry.id}`, {
-            method: 'PATCH',
-            body: { categoryOverride: null },
-        })
-        overrideForm.setFieldValue('entries', (entries) =>
-            entries.filter(({ id }) => id !== entry.id),
-        )
-        const entries = overrideForm.state.values.entries
-        void focusOverride(entries[Math.min(index, entries.length - 1)]?.id)
-        overrideAnnouncement.value = `Removed ${entry.name}.`
-        toast.add({ title: 'Category override removed', color: 'success' })
-    } catch (error) {
-        console.error('Error removing category override:', error)
-        overrideErrors.set(entry.id, 'Category override removal failed. Please try again.')
-        toast.add({ title: 'Category override removal failed', color: 'error' })
-    } finally {
-        savingOverrides.delete(entry.id)
-        if (overrideErrors.has(entry.id)) void focusOverride(entry.id)
+        saving.delete(entry.id)
+        if (errors.has(entry.id)) void focusOverride(entry.id)
     }
 }
 
 defineExpose({
-    reset(items: AdminCatalogItemView[]) {
-        overrideForm.reset({ entries: toEditableOverrides(items) })
-        overrideErrors.clear()
+    reset: (items: AdminCatalogItemView[]) => {
+        overrideForm.reset({ entries: toEditable(items) })
+        errors.clear()
     },
 })
 </script>
@@ -140,7 +104,7 @@ defineExpose({
     >
         <div ref="overrideList" class="flex flex-col gap-3">
             <p role="status" aria-live="polite" aria-atomic="true" class="sr-only">
-                {{ overrideAnnouncement }}
+                {{ announcement }}
             </p>
             <div ref="overrideSearch">
                 <CommandPaletteItemSearch
@@ -149,7 +113,6 @@ defineExpose({
                     @select="addOverride"
                 />
             </div>
-
             <overrideForm.ArrayField v-slot="{ field }" name="entries">
                 <fieldset
                     v-for="(entry, index) in field.value"
@@ -170,8 +133,7 @@ defineExpose({
                         <div class="min-w-0">
                             <p class="truncate text-sm font-medium">{{ entry.name }}</p>
                             <p class="text-muted truncate text-xs">
-                                {{ entry.primarySource?.publisher?.name || 'Unknown publisher' }}
-                                ·
+                                {{ entry.primarySource?.publisher?.name || 'Unknown publisher' }} ·
                                 {{ getCatalogProviderData(entry.primarySource?.providerKey).label }}
                             </p>
                         </div>
@@ -182,13 +144,13 @@ defineExpose({
                     </div>
                     <USelect
                         :aria-label="`Category for ${entry.name}`"
-                        :aria-invalid="overrideErrors.has(entry.id)"
+                        :aria-invalid="errors.has(entry.id)"
                         :aria-describedby="
-                            overrideErrors.has(entry.id) ? `${overrideId}-${entry.id}` : undefined
+                            errors.has(entry.id) ? `${overrideId}-${entry.id}` : undefined
                         "
                         :model-value="entry.pendingCategory"
                         :items="categoryOptions"
-                        @update:model-value="setOverrideCategory(index, $event)"
+                        @update:model-value="setCategory(index, $event)"
                     />
                     <div class="flex gap-2 lg:justify-end">
                         <UButton
@@ -196,8 +158,8 @@ defineExpose({
                             icon="mingcute:save-2-line"
                             :aria-label="`Save category override for ${entry.name}`"
                             color="neutral"
-                            :loading="savingOverrides.has(entry.id)"
-                            @click="saveOverride(index)"
+                            :loading="saving.has(entry.id)"
+                            @click="mutateOverride(index, false)"
                         />
                         <UButton
                             type="button"
@@ -205,17 +167,17 @@ defineExpose({
                             :aria-label="`Remove category override for ${entry.name}`"
                             color="error"
                             variant="soft"
-                            :loading="savingOverrides.has(entry.id)"
-                            @click="removeOverride(index)"
+                            :loading="saving.has(entry.id)"
+                            @click="mutateOverride(index, true)"
                         />
                     </div>
                     <p
-                        v-if="overrideErrors.has(entry.id)"
+                        v-if="errors.has(entry.id)"
                         :id="`${overrideId}-${entry.id}`"
                         role="alert"
                         class="text-error text-sm lg:col-span-4"
                     >
-                        {{ overrideErrors.get(entry.id) }}
+                        {{ errors.get(entry.id) }}
                     </p>
                 </fieldset>
             </overrideForm.ArrayField>

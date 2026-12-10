@@ -18,13 +18,46 @@ beforeAll(async () => {
 afterAll(async () => {
     await runtime?.clean()
 })
-const request = (path: string, user?: FixtureUser, init: RequestInit = {}) => {
+
+const req = (path: string, user?: FixtureUser, init: RequestInit = {}) => {
     const headers = new Headers(user?.headers)
     headers.set('origin', 'http://localhost:3000')
     if (typeof init.body === 'string') headers.set('content-type', 'application/json')
-    for (const [key, value] of new Headers(init.headers)) headers.set(key, value)
+    for (const [k, v] of new Headers(init.headers)) headers.set(k, v)
     return fetch(`http://localhost:3000${path}`, { ...init, headers })
 }
+const jsonReq = (
+    path: string,
+    user: FixtureUser | undefined,
+    method: string,
+    body: unknown,
+    headers?: HeadersInit,
+) => req(path, user, { method, headers, body: JSON.stringify(body) })
+const getJson = async <T = Record<string, unknown>>(
+    path: string,
+    user?: FixtureUser,
+    init?: RequestInit,
+) => (await (await req(path, user, init)).json()) as T
+const statusOf = async (path: string, user?: FixtureUser, init?: RequestInit) =>
+    (await req(path, user, init)).status
+const jsonStatus = async (
+    path: string,
+    user: FixtureUser | undefined,
+    method: string,
+    body: unknown,
+    headers?: HeadersInit,
+) => (await jsonReq(path, user, method, body, headers)).status
+const uploadPng = (
+    user: FixtureUser,
+    blob = new Blob([new Uint8Array(fixturePng())], { type: 'image/png' }),
+    name = 'fixture.png',
+) => {
+    const form = new FormData()
+    form.set('path', 'setup')
+    form.set('blob', blob, name)
+    return req('/api/images', user, { method: 'POST', body: form })
+}
+
 const endpoints = await Array.fromAsync(glob('layers/admin/server/api/admin/**/*.ts'), (file) => {
     const match = file
         .replaceAll('\\', '/')
@@ -38,83 +71,74 @@ const endpoints = await Array.fromAsync(glob('layers/admin/server/api/admin/**/*
 
 describe('real HTTP authorization and ownership', () => {
     it('keeps omitted relational filters, private visibility, bookmarks and pagination under rc.5', async () => {
-        const owner = await runtime.createUser()
-        const other = await runtime.createUser()
-        const publicSetup = await seedSetup(runtime, owner)
-        const privateSetup = await seedSetup(runtime, owner, { public: false })
-        await seedSetup(runtime, owner, { hidden: true })
-        const otherPrivate = await seedSetup(runtime, other, { public: false })
+        const [owner, other] = await Promise.all([runtime.createUser(), runtime.createUser()])
+        const [publicSetup, privateSetup, , otherPrivate] = await Promise.all([
+            seedSetup(runtime, owner),
+            seedSetup(runtime, owner, { public: false }),
+            seedSetup(runtime, owner, { hidden: true }),
+            seedSetup(runtime, other, { public: false }),
+        ])
         const emptyId = randomUUID()
         await runtime.db
             .insert(setups)
             .values({ id: emptyId, userId: owner.id, name: 'Empty', public: true })
         await runtime.db.insert(setupTags).values({ setupId: publicSetup.id, tag: 'filter-test' })
-        const list = async (query: string, viewer?: FixtureUser) => {
-            const response = await request(`/api/setups?${query}`, viewer)
-            expect(response.status).toBe(200)
-            return (await response.json()) as {
-                data: { id: string }[]
-                pagination: { total: number }
-            }
+        const listIds = async (query: string, viewer?: FixtureUser) => {
+            const res = await req(`/api/setups?${query}`, viewer)
+            expect(res.status).toBe(200)
+            return ((await res.json()) as { data: { id: string }[] }).data.map((r) => r.id)
         }
         const byOwner = `username=${owner.username}`
-        const publicRows = await list(byOwner)
-        expect(publicRows.data.map((row) => row.id).sort()).toEqual(
+        expect((await listIds(byOwner)).sort()).toEqual([publicSetup.id, emptyId].sort())
+        expect((await listIds(`${byOwner}&includePrivate=true`, owner)).sort()).toEqual(
+            [publicSetup.id, privateSetup.id, emptyId].sort(),
+        )
+        expect((await listIds(`${byOwner}&includePrivate=true`, other)).sort()).toEqual(
             [publicSetup.id, emptyId].sort(),
         )
-        expect(
-            (await list(`${byOwner}&includePrivate=true`, owner)).data.map((row) => row.id).sort(),
-        ).toEqual([publicSetup.id, privateSetup.id, emptyId].sort())
-        expect(
-            (await list(`${byOwner}&includePrivate=true`, other)).data.map((row) => row.id).sort(),
-        ).toEqual([publicSetup.id, emptyId].sort())
-        expect(
-            (await list(`${byOwner}&itemId=${publicSetup.item.id}`)).data.map((row) => row.id),
-        ).toEqual([publicSetup.id])
-        expect((await list(`${byOwner}&tag=filter-test`)).data.map((row) => row.id)).toEqual([
-            publicSetup.id,
+        expect([
+            await listIds(`${byOwner}&itemId=${publicSetup.item.id}`),
+            await listIds(`${byOwner}&tag=filter-test`),
+            await listIds(`${byOwner}&tag=absent`),
+        ]).toEqual([[publicSetup.id], [publicSetup.id], []])
+        const [p1, p2] = await Promise.all([
+            listIds(`${byOwner}&limit=1&page=1&orderBy=name`),
+            listIds(`${byOwner}&limit=1&page=2&orderBy=name`),
         ])
-        expect((await list(`${byOwner}&tag=absent`)).data).toEqual([])
-        const firstPage = await list(`${byOwner}&limit=1&page=1&orderBy=name`)
-        const secondPage = await list(`${byOwner}&limit=1&page=2&orderBy=name`)
-        expect(firstPage.data).toHaveLength(1)
-        expect(secondPage.data).toHaveLength(1)
-        expect(firstPage.data[0]!.id).not.toBe(secondPage.data[0]!.id)
+        expect([p1.length, p2.length]).toEqual([1, 1])
+        expect(p1[0]).not.toBe(p2[0])
         await runtime.db.insert(bookmarks).values(
-            [publicSetup, privateSetup, otherPrivate].map((setup) => ({
+            [publicSetup, privateSetup, otherPrivate].map((s) => ({
                 userId: owner.id,
-                setupId: setup.id,
+                setupId: s.id,
             })),
         )
-        expect((await list('bookmarked=true', owner)).data.map((row) => row.id).sort()).toEqual(
+        expect((await listIds('bookmarked=true', owner)).sort()).toEqual(
             [publicSetup.id, privateSetup.id].sort(),
         )
-        expect((await request('/api/setups?bookmarked=true')).status).toBe(401)
+        expect(await statusOf('/api/setups?bookmarked=true')).toBe(401)
         await runtime.db.update(users).set({ banned: true }).where(eq(users.id, owner.id))
-        expect((await list(byOwner)).data).toEqual([])
-        const adminResult = await request(
-            `/api/admin/setups?username=${owner.username}&banned=true`,
-            runtime.admin,
-        )
-        expect(adminResult.status).toBe(200)
-        expect(await adminResult.json()).toHaveLength(4)
-        const unbanned = await request(
-            `/api/admin/setups?username=${owner.username}&banned=false`,
-            runtime.admin,
-        )
-        expect(unbanned.status).toBe(200)
-        expect(await unbanned.json()).toEqual([])
-        expect((await request('/api/admin/user', runtime.admin)).status).toBe(200)
+        expect(await listIds(byOwner)).toEqual([])
+        for (const [flag, len] of [
+            ['true', 4],
+            ['false', 0],
+        ] as const) {
+            const res = await req(
+                `/api/admin/setups?username=${owner.username}&banned=${flag}`,
+                runtime.admin,
+            )
+            expect([res.status, ((await res.json()) as unknown[]).length]).toEqual([200, len])
+        }
+        expect(await statusOf('/api/admin/user', runtime.admin)).toBe(200)
     })
 
     it.each(['cleanup', 'report'])('rejects unsafe HTTP requests to the %s job', async (job) => {
         const path = `/api/admin/job/${job}`
         for (const method of ['GET', 'HEAD'])
-            expect((await request(path, runtime.admin, { method })).status).toBe(405)
+            expect(await statusOf(path, runtime.admin, { method })).toBe(405)
         for (const origin of ['https://evil.test', 'null', 'http://localhost:3000/'])
             expect(
-                (await request(path, runtime.admin, { method: 'POST', headers: { origin } }))
-                    .status,
+                await statusOf(path, runtime.admin, { method: 'POST', headers: { origin } }),
             ).toBe(403)
         expect(
             (
@@ -136,21 +160,14 @@ describe('real HTTP authorization and ownership', () => {
             tags: [{ tag: 'a+b/#&日本語' }],
             items: [{ itemId: item.id, note: text, shapekeys: [{ name: text, value: 0.5 }] }],
         }
-        const created = await request('/api/setups', owner, {
-            method: 'POST',
-            headers: { 'idempotency-key': randomUUID() },
-            body: JSON.stringify(input),
+        const created = await jsonReq('/api/setups', owner, 'POST', input, {
+            'idempotency-key': randomUUID(),
         })
         expect(created.status).toBe(200)
-        const setup = (await created.json()) as { id: string }
+        const { id: setupId } = (await created.json()) as { id: string }
         for (let save = 0; save < 2; save++) {
-            const response = await request(`/api/setups/${setup.id}`, owner, {
-                method: 'PUT',
-                body: JSON.stringify(input),
-            })
-            expect(response.status).toBe(200)
-            const stored = await (await request(`/api/me/setups/${setup.id}`, owner)).json()
-            expect(stored).toMatchObject({
+            expect(await jsonStatus(`/api/setups/${setupId}`, owner, 'PUT', input)).toBe(200)
+            expect(await getJson(`/api/me/setups/${setupId}`, owner)).toMatchObject({
                 name: text,
                 description: text,
                 tags: ['a+b/#&日本語'],
@@ -161,327 +178,271 @@ describe('real HTTP authorization and ownership', () => {
         const content = { ...draftContent(text), description: text }
         for (let expectedRevision = 0; expectedRevision < 2; expectedRevision++) {
             expect(
-                (
-                    await request(`/api/setup-drafts/${id}`, owner, {
-                        method: 'PUT',
-                        body: JSON.stringify({ expectedRevision, setupId: null, content }),
-                    })
-                ).status,
+                await jsonStatus(`/api/setup-drafts/${id}`, owner, 'PUT', {
+                    expectedRevision,
+                    setupId: null,
+                    content,
+                }),
             ).toBe(200)
-            expect(await (await request(`/api/setup-drafts/${id}`, owner)).json()).toMatchObject({
-                content,
-            })
+            expect(await getJson(`/api/setup-drafts/${id}`, owner)).toMatchObject({ content })
         }
     })
 
-    it.each(endpoints)('$method $path rejects anonymous requests', async ({ path, method }) => {
-        expect((await request(path, undefined, { method })).status).toBe(401)
-    })
-
     it.each(endpoints)(
-        '$method $path rejects a banned admin with a retained session',
+        '$method $path rejects anonymous and banned-admin requests',
         async ({ path, method }) => {
-            expect((await request(path, bannedAdmin, { method })).status).toBe(403)
+            expect([
+                await statusOf(path, undefined, { method }),
+                await statusOf(path, bannedAdmin, { method }),
+            ]).toEqual([401, 403])
         },
     )
 
-    it('distinguishes ordinary users, admins and banned admins', async () => {
-        const user = await runtime.createUser()
-        expect((await request('/api/admin/config', user)).status).toBe(403)
-        expect((await request('/api/admin/config', runtime.admin)).status).toBe(200)
-        const banned = await runtime.createUser({ role: 'admin' })
+    it('distinguishes ordinary users, admins, banned admins, and invalid sessions', async () => {
+        const [user, banned, revoked] = await Promise.all([
+            runtime.createUser(),
+            runtime.createUser({ role: 'admin' }),
+            runtime.createUser(),
+        ])
+        expect([
+            await statusOf('/api/admin/config', user),
+            await statusOf('/api/admin/config', runtime.admin),
+        ]).toEqual([403, 200])
         await runtime.db.update(users).set({ banned: true }).where(eq(users.id, banned.id))
-        expect([401, 403]).toContain((await request('/api/admin/config', banned)).status)
-    })
-
-    it('rejects forged, expired and revoked sessions', async () => {
-        const user = await runtime.createUser()
-        const cookie = user.cookies[0]!
+        expect([401, 403]).toContain(await statusOf('/api/admin/config', banned))
         expect(
-            (
-                await request('/api/setup-drafts', undefined, {
-                    headers: { cookie: `${cookie.name}=forged` },
-                })
-            ).status,
+            await statusOf('/api/setup-drafts', undefined, {
+                headers: { cookie: `${user.cookies[0]!.name}=forged` },
+            }),
         ).toBe(401)
         await runtime.db
             .update(sessions)
             .set({ expiresAt: new Date(0) })
             .where(eq(sessions.id, user.session.id))
-        expect((await request('/api/setup-drafts', user)).status).toBe(401)
-        const revoked = await runtime.createUser()
         await runtime.db.delete(sessions).where(eq(sessions.id, revoked.session.id))
-        expect((await request('/api/setup-drafts', revoked)).status).toBe(401)
+        expect([
+            await statusOf('/api/setup-drafts', user),
+            await statusOf('/api/setup-drafts', revoked),
+        ]).toEqual([401, 401])
     })
 
     it.each([{ public: false }, { hidden: true }])(
         'keeps restricted Setup reads cookie-independent: %j',
         async (options) => {
-            const owner = await runtime.createUser()
-            const other = await runtime.createUser()
+            const [owner, other] = await Promise.all([runtime.createUser(), runtime.createUser()])
             const setup = await seedSetup(runtime, owner, options)
-            for (const viewer of [undefined, owner, other, runtime.admin])
-                expect((await request(`/api/setups/${setup.id}`, viewer)).status).toBe(404)
-            for (const viewer of [owner, runtime.admin]) {
-                const response = await request(`/api/me/setups/${setup.id}`, viewer)
-                expect(response.status).toBe(200)
-                expect(response.headers.get('cache-control')).toContain('no-store')
+            for (const v of [undefined, owner, other, runtime.admin])
+                expect(await statusOf(`/api/setups/${setup.id}`, v)).toBe(404)
+            for (const v of [owner, runtime.admin]) {
+                const res = await req(`/api/me/setups/${setup.id}`, v)
+                expect(res.status).toBe(200)
+                expect(res.headers.get('cache-control')).toContain('no-store')
             }
-            expect((await request(`/api/me/setups/${setup.id}`, other)).status).toBe(404)
-            const body = JSON.stringify({
-                name: 'Forbidden edit',
-                items: [{ itemId: setup.item.id }],
-            })
-            for (const viewer of [other, runtime.admin])
-                expect(
-                    (await request(`/api/setups/${setup.id}`, viewer, { method: 'PUT', body }))
-                        .status,
-                ).toBe(403)
-            expect(
-                (await request(`/api/setups/${setup.id}`, owner, { method: 'PUT', body })).status,
-            ).toBe(200)
+            expect(await statusOf(`/api/me/setups/${setup.id}`, other)).toBe(404)
+            const body = { name: 'Forbidden edit', items: [{ itemId: setup.item.id }] }
+            for (const v of [other, runtime.admin])
+                expect(await jsonStatus(`/api/setups/${setup.id}`, v, 'PUT', body)).toBe(403)
+            expect(await jsonStatus(`/api/setups/${setup.id}`, owner, 'PUT', body)).toBe(200)
         },
     )
 
-    it('tags public reads and redirects legacy URLs with locale/query preserved', async () => {
-        const owner = await runtime.createUser()
+    it('tags public reads, redirects legacy URLs, and enforces draft CAS ownership', async () => {
+        const [owner, other] = await Promise.all([runtime.createUser(), runtime.createUser()])
         const setup = await seedSetup(runtime, owner)
-        const response = await request(`/api/setups/${setup.id}`)
-        expect(response.status).toBe(200)
-        expect(response.headers.get('cache-control')).not.toContain('no-store')
-        expect(response.headers.get('cache-tag')).toContain(setup.id)
+        const res = await req(`/api/setups/${setup.id}`)
+        expect(res.status).toBe(200)
+        expect(res.headers.get('cache-control')).not.toContain('no-store')
+        expect(res.headers.get('cache-tag')).toContain(setup.id)
         for (const prefix of ['', '/en']) {
-            const legacy = await request(`${prefix}/setup/${setup.id}?fixture=1`, undefined, {
+            const legacy = await req(`${prefix}/setup/${setup.id}?fixture=1`, undefined, {
                 redirect: 'manual',
             })
-            expect(legacy.status).toBe(308)
-            expect(new URL(legacy.headers.get('location')!, runtime.origin).pathname).toBe(
+            const loc = new URL(legacy.headers.get('location')!, runtime.origin)
+            expect([legacy.status, loc.pathname, loc.search]).toEqual([
+                308,
                 `${prefix}/${setup.id}`,
-            )
-            expect(new URL(legacy.headers.get('location')!, runtime.origin).search).toBe(
                 '?fixture=1',
-            )
+            ])
         }
-    })
-
-    it('uses real database predicates for draft ownership and compare-and-swap', async () => {
-        const owner = await runtime.createUser(),
-            other = await runtime.createUser()
         const id = randomUUID()
         const save = (user: FixtureUser, expectedRevision: number, name: string) =>
-            request(`/api/setup-drafts/${id}`, user, {
-                method: 'PUT',
-                body: JSON.stringify({
-                    expectedRevision,
-                    setupId: null,
-                    content: draftContent(name),
-                }),
+            jsonStatus(`/api/setup-drafts/${id}`, user, 'PUT', {
+                expectedRevision,
+                setupId: null,
+                content: draftContent(name),
             })
-        expect((await save(owner, 0, 'Original')).status).toBe(200)
-        expect((await request(`/api/setup-drafts/${id}`, other)).status).toBe(404)
-        expect((await request(`/api/setup-drafts/${id}`, other, { method: 'DELETE' })).status).toBe(
-            404,
-        )
-        expect((await save(owner, 1, 'Committed')).status).toBe(200)
-        expect((await save(owner, 1, 'Stale overwrite')).status).toBe(409)
-        expect(await (await request(`/api/setup-drafts/${id}`, owner)).json()).toMatchObject({
+        expect([
+            await save(owner, 0, 'Original'),
+            await statusOf(`/api/setup-drafts/${id}`, other),
+            await statusOf(`/api/setup-drafts/${id}`, other, { method: 'DELETE' }),
+            await save(owner, 1, 'Committed'),
+            await save(owner, 1, 'Stale overwrite'),
+        ]).toEqual([200, 404, 404, 200, 409])
+        expect(await getJson(`/api/setup-drafts/${id}`, owner)).toMatchObject({
             revision: 2,
             content: { name: 'Committed' },
         })
     })
 
     it('checks multipart image bytes and owner keys through HTTP', async () => {
-        const owner = await runtime.createUser(),
-            other = await runtime.createUser()
-        const form = new FormData()
-        form.set('path', 'setup')
-        form.set(
-            'blob',
-            new Blob([new Uint8Array(fixturePng())], { type: 'image/png' }),
-            'fixture.png',
-        )
-        const uploaded = await request('/api/images', owner, { method: 'POST', body: form })
+        const [owner, other] = await Promise.all([runtime.createUser(), runtime.createUser()])
+        const uploaded = await uploadPng(owner)
         expect(uploaded.status).toBe(200)
-        const image = (await uploaded.json()) as {
-            url: string
-            objectKey: string
-            width: number
-            height: number
-        }
-        expect(image.objectKey.startsWith(`setup/${owner.id}/`)).toBe(true)
-        expect((await fetch(image.url)).status).toBe(200)
+        const image = (await uploaded.json()) as { url: string; objectKey: string }
+        expect([
+            image.objectKey.startsWith(`setup/${owner.id}/`),
+            (await fetch(image.url)).status,
+        ]).toEqual([true, 200])
         const setup = await seedSetup(runtime, other)
-        const response = await request(`/api/setups/${setup.id}`, other, {
-            method: 'PUT',
-            body: JSON.stringify({
+        expect([
+            await jsonStatus(`/api/setups/${setup.id}`, other, 'PUT', {
                 items: [{ itemId: setup.item.id }],
                 images: [image.url],
                 imageMetadata: { [image.url]: image },
             }),
-        })
-        expect(response.status).toBe(400)
-        const invalid = new FormData()
-        invalid.set('path', 'setup')
-        invalid.set('blob', new Blob(['invalid'], { type: 'image/png' }), 'bad.png')
-        expect(
-            (await request('/api/images', owner, { method: 'POST', body: invalid })).status,
-        ).toBe(400)
-        expect((await request('/api/_local/files/..%2f..%2fpackage.json')).status).toBe(400)
+            (await uploadPng(owner, new Blob(['invalid'], { type: 'image/png' }), 'bad.png'))
+                .status,
+            await statusOf('/api/_local/files/..%2f..%2fpackage.json'),
+        ]).toEqual([400, 400, 400])
     })
 
     it('preserves stable image IDs and points when images are reordered or removed', async () => {
-        const owner = await runtime.createUser({ role: 'admin' })
+        const [owner, ordinary] = await Promise.all([
+            runtime.createUser({ role: 'admin' }),
+            runtime.createUser(),
+        ])
         const item = await seedCatalogItem(runtime)
         const entryId = randomUUID()
         const images: (Record<string, unknown> & { id: string; url: string })[] = []
-        for (let i = 0; i < 2; i += 1) {
-            const form = new FormData()
-            form.set('path', 'setup')
-            form.set(
-                'blob',
-                new Blob([new Uint8Array(fixturePng())], { type: 'image/png' }),
-                'fixture.png',
-            )
-            const response = await request('/api/images', owner, { method: 'POST', body: form })
-            expect(response.status).toBe(200)
+        for (let i = 0; i < 2; i++) {
+            const res = await uploadPng(owner)
+            expect(res.status).toBe(200)
             images.push({
-                ...((await response.json()) as Record<string, unknown> & { url: string }),
+                ...((await res.json()) as Record<string, unknown> & { url: string }),
                 id: randomUUID(),
             })
         }
-        const metadata = Object.fromEntries(images.map((image) => [image.url, image]))
-        const points = images.map((image) => ({
+        const metadata = Object.fromEntries(images.map((img) => [img.url, img]))
+        const points = images.map((img) => ({
             id: randomUUID(),
-            imageId: image.id,
+            imageId: img.id,
             entryId,
             x: 0.25,
             y: 0.75,
         }))
-        const items = [{ id: entryId, itemId: item.id }]
-        const disabled = { 'x-fixture-item-points': 'off' }
-        const response = await request('/api/setups', owner, {
-            method: 'POST',
-            headers: { 'Idempotency-Key': randomUUID() },
-            body: JSON.stringify({
+        const [items, disabled] = [
+            [{ id: entryId, itemId: item.id }],
+            { 'x-fixture-item-points': 'off' },
+        ]
+        const created = await jsonReq(
+            '/api/setups',
+            owner,
+            'POST',
+            {
                 name: 'Stable image contract',
                 items,
-                images: images.map((image) => image.url),
+                images: images.map((i) => i.url),
                 imageMetadata: metadata,
                 points,
-            }),
-        })
-        expect(response.status).toBe(200)
-        const setup = (await response.json()) as { id: string }
-        const path = `/api/setups/${setup.id}`
-        const viewerPath = `/api/me/setups/${setup.id}`
-        const ordinary = await runtime.createUser()
+            },
+            { 'Idempotency-Key': randomUUID() },
+        )
+        expect(created.status).toBe(200)
+        const { id } = (await created.json()) as { id: string }
+        const [path, viewerPath] = [`/api/setups/${id}`, `/api/me/setups/${id}`]
         expect(
-            (
-                await request('/api/setups', ordinary, {
-                    method: 'POST',
-                    body: JSON.stringify({ name: 'Disallowed points', items, points }),
-                })
-            ).status,
+            await jsonStatus('/api/setups', ordinary, 'POST', {
+                name: 'Disallowed points',
+                items,
+                points,
+            }),
         ).toBe(403)
-        for (const viewer of [undefined, ordinary, owner])
-            expect(await (await request(path, viewer)).json()).not.toHaveProperty('points')
-        for (const viewer of [ordinary, bannedAdmin])
-            expect(await (await request(viewerPath, viewer)).json()).not.toHaveProperty('points')
-        const hidden = await request(viewerPath, owner, { headers: disabled })
+        for (const v of [undefined, ordinary, owner])
+            expect(await getJson(path, v)).not.toHaveProperty('points')
+        for (const v of [ordinary, bannedAdmin])
+            expect(await getJson(viewerPath, v)).not.toHaveProperty('points')
+        const hidden = await req(viewerPath, owner, { headers: disabled })
         expect(hidden.headers.get('cache-control')).toContain('no-store')
         expect(await hidden.json()).not.toHaveProperty('points')
-        expect(await (await request(viewerPath, owner)).json()).toHaveProperty(
+        expect(await getJson(viewerPath, owner)).toHaveProperty(
             'points',
             expect.arrayContaining(points),
         )
-        expect(
-            (
-                await request(path, owner, {
-                    method: 'PUT',
-                    headers: disabled,
-                    body: JSON.stringify({ items, points: [] }),
-                })
-            ).status,
-        ).toBe(403)
-        const regularEdit = await request(path, owner, {
-            method: 'PUT',
-            headers: disabled,
-            body: JSON.stringify({ items, description: 'Ordinary edit while the flag is off' }),
-        })
+        expect(await jsonStatus(path, owner, 'PUT', { items, points: [] }, disabled)).toBe(403)
+        const regularEdit = await jsonReq(
+            path,
+            owner,
+            'PUT',
+            { items, description: 'Ordinary edit while the flag is off' },
+            disabled,
+        )
         expect(regularEdit.status).toBe(200)
         expect(await regularEdit.json()).not.toHaveProperty('points')
-        expect(await (await request(viewerPath, owner)).json()).toHaveProperty(
+        expect(await getJson(viewerPath, owner)).toHaveProperty(
             'points',
             expect.arrayContaining(points),
         )
         const edit = async (ordered: typeof images, retainedPoints: typeof points) => {
-            const response = await request(`/api/setups/${setup.id}`, owner, {
-                method: 'PUT',
-                body: JSON.stringify({
+            expect(
+                await jsonStatus(path, owner, 'PUT', {
                     items,
-                    images: ordered.map((image) => image.url),
+                    images: ordered.map((i) => i.url),
                     imageMetadata: metadata,
                     points: retainedPoints,
                 }),
-            })
-            expect(response.status).toBe(200)
-            return (await (await request(`/api/me/setups/${setup.id}`, owner)).json()) as {
-                images: { id: string; position: number }[]
-                points: typeof points
-            }
+            ).toBe(200)
+            return getJson<{ images: { id: string; position: number }[]; points: typeof points }>(
+                viewerPath,
+                owner,
+            )
         }
         const reordered = await edit([images[1]!, images[0]!], points)
-        expect(reordered.images.map((image) => image.id)).toEqual([images[1]!.id, images[0]!.id])
+        expect(reordered.images.map((i) => i.id)).toEqual([images[1]!.id, images[0]!.id])
         expect(reordered.points).toEqual(expect.arrayContaining(points))
         const removed = await edit([images[1]!], [points[1]!])
         expect(removed.images).toMatchObject([{ id: images[1]!.id, position: 0 }])
         expect(removed.points).toEqual([points[1]])
-
         const draftPath = `/api/setup-drafts/${randomUUID()}`
         const content = {
             ...draftContent('Draft with points'),
             images: [images[1]!.url],
             imageMetadata: metadata,
             items: [
-                {
-                    ...items[0],
-                    category: 'other',
-                    note: '',
-                    unsupported: false,
-                    shapekeys: [],
-                },
+                { ...items[0], category: 'other', note: '', unsupported: false, shapekeys: [] },
             ],
         }
         const saveDraft = (
-            expectedRevision: number,
+            rev: number,
             draft: typeof content & { points?: typeof points },
             headers?: HeadersInit,
         ) =>
-            request(draftPath, owner, {
-                method: 'PUT',
+            jsonStatus(
+                draftPath,
+                owner,
+                'PUT',
+                { expectedRevision: rev, setupId: null, content: draft },
                 headers,
-                body: JSON.stringify({ expectedRevision, setupId: null, content: draft }),
-            })
-        expect((await saveDraft(0, { ...content, points: removed.points })).status).toBe(200)
-        expect((await saveDraft(1, { ...content, points: [] }, disabled)).status).toBe(403)
-        expect(
-            (await saveDraft(1, { ...content, description: 'Draft autosave' }, disabled)).status,
-        ).toBe(200)
-        const hiddenDraft = await request(draftPath, owner, { headers: disabled })
+            )
+        expect([
+            await saveDraft(0, { ...content, points: removed.points }),
+            await saveDraft(1, { ...content, points: [] }, disabled),
+            await saveDraft(1, { ...content, description: 'Draft autosave' }, disabled),
+        ]).toEqual([200, 403, 200])
+        const hiddenDraft = await req(draftPath, owner, { headers: disabled })
         expect(hiddenDraft.headers.get('cache-control')).toContain('no-store')
         expect(await hiddenDraft.json()).toHaveProperty('content.points', [])
-        expect(await (await request(draftPath, owner)).json()).toMatchObject({
+        expect(await getJson(draftPath, owner)).toMatchObject({
             content: { points: removed.points, description: 'Draft autosave' },
         })
-        expect(
-            (await request(draftPath, owner, { method: 'DELETE', headers: disabled })).status,
-        ).toBe(200)
-        expect((await request(draftPath, owner)).status).toBe(404)
+        expect([
+            await statusOf(draftPath, owner, { method: 'DELETE', headers: disabled }),
+            await statusOf(draftPath, owner),
+        ]).toEqual([200, 404])
     })
 
     it('retains legal provenance, rejects stale review and fails closed when content is unavailable', async () => {
         const user = await runtime.createUser({ initialLegal: true })
-        const status = await request('/api/avatio/legal/status?locale=en', user)
+        const status = await req('/api/avatio/legal/status?locale=en', user)
         expect(status.status).toBe(200)
         expect(status.headers.get('cache-control')).toContain('no-store')
         const before = (await status.json()) as {
@@ -495,37 +456,33 @@ describe('real HTTP authorization and ownership', () => {
         try {
             await writeFile(path, original.replace('2020-01-01', '2021-01-01'))
             expect(
-                (
-                    await request('/api/avatio/legal/accept', user, {
-                        method: 'POST',
-                        body: JSON.stringify({ locale: 'en', documents: before.documents }),
-                    })
-                ).status,
+                await jsonStatus('/api/avatio/legal/accept', user, 'POST', {
+                    locale: 'en',
+                    documents: before.documents,
+                }),
             ).toBe(409)
-            const current = (await (
-                await request('/api/avatio/legal/status?locale=en', user)
-            ).json()) as typeof before
-            const body = JSON.stringify({ locale: 'en', documents: current.documents })
-            expect(
-                (await request('/api/avatio/legal/accept', user, { method: 'POST', body })).status,
-            ).toBe(200)
-            expect(
-                (await request('/api/avatio/legal/accept', user, { method: 'POST', body })).status,
-            ).toBe(200)
-            expect(
-                await (await request('/api/avatio/legal/status?locale=en', user)).json(),
-            ).toMatchObject({ needsAgreement: false })
+            const current = await getJson<typeof before>('/api/avatio/legal/status?locale=en', user)
+            for (let i = 0; i < 2; i++)
+                expect(
+                    await jsonStatus('/api/avatio/legal/accept', user, 'POST', {
+                        locale: 'en',
+                        documents: current.documents,
+                    }),
+                ).toBe(200)
+            expect(await getJson('/api/avatio/legal/status?locale=en', user)).toMatchObject({
+                needsAgreement: false,
+            })
             const rows = await runtime.db.query.legalAcceptances.findMany({
                 where: { userId: user.id },
             })
-            expect(rows).toHaveLength(2)
-            expect(
+            expect([
+                rows.length,
                 rows.every(
-                    (row) => row.sourceLocale === 'ja' && row.sourceRevision.startsWith('sha256:'),
+                    (r) => r.sourceLocale === 'ja' && r.sourceRevision.startsWith('sha256:'),
                 ),
-            ).toBe(true)
+            ]).toEqual([2, true])
             await rename(path, `${path}.unavailable`)
-            expect((await request('/api/avatio/legal/status?locale=en', user)).status).toBe(503)
+            expect(await statusOf('/api/avatio/legal/status?locale=en', user)).toBe(503)
         } finally {
             await writeFile(path, original)
         }

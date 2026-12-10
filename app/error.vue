@@ -1,23 +1,20 @@
 <script setup lang="ts">
-import * as locales from '@nuxt/ui/locale'
+import { en, ja } from '@nuxt/ui/locale'
 
 import type { NuxtError } from '#app'
 
+const uiLocales = { en, ja } as const
 const { locale } = useI18n()
-
 const props = defineProps({
     error: {
         type: Object as PropType<NuxtError>,
-        default: () => ({
-            status: 500,
-            statusText: 'Unknown Error',
-        }),
+        default: () => ({ status: 500, statusText: 'Unknown Error' }),
     },
 })
 </script>
 
 <template>
-    <UApp :locale="locales[locale]">
+    <UApp :locale="uiLocales[locale]">
         <NuxtRouteAnnouncer />
         <NuxtLoadingIndicator />
         <NuxtLayout>
@@ -25,9 +22,7 @@ const props = defineProps({
                 <h1 class="font-mono text-9xl leading-none font-extralight text-nowrap">
                     {{ props.error.status }}
                 </h1>
-                <h2 class="text-muted text-lg">
-                    {{ props.error.statusText }}
-                </h2>
+                <h2 class="text-muted text-lg">{{ props.error.statusText }}</h2>
                 <UButton
                     :to="$localePath({ path: '/' })"
                     :label="$t('errors.backToHome')"

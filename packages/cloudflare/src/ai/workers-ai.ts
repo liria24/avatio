@@ -17,7 +17,6 @@ export type AiTaskKey =
     | 'catalogClassification'
     | 'changelogTranslation'
     | 'changelogSlug'
-
 export type AiTaskModels = Record<AiTaskKey, string>
 
 export interface WorkersAiCapabilities {
@@ -26,16 +25,7 @@ export interface WorkersAiCapabilities {
     changelogSlugGenerator: ChangelogSlugGenerator
 }
 
-interface WorkersAiCapabilitiesOptions {
-    binding: NonNullable<Parameters<typeof createWorkersAI>[0]['binding']>
-    models: Pick<AiTaskModels, 'catalogEnrichment' | 'changelogTranslation' | 'changelogSlug'>
-}
-
-interface CatalogItemClassifierOptions {
-    binding: NonNullable<Parameters<typeof createWorkersAI>[0]['binding']>
-    model: string
-    itemCategories: readonly [ItemCategory, ...ItemCategory[]]
-}
+type AiBinding = NonNullable<Parameters<typeof createWorkersAI>[0]['binding']>
 
 export const JEV_CATALOG_CLASSIFIER_VERSION = '1'
 
@@ -58,37 +48,26 @@ const categoryCriteria: Record<ItemCategory | 'unknown', string> = {
     unknown: 'The supplied information is insufficient to classify reliably',
 }
 
-export const createWorkersAiCapabilities = (
-    options: WorkersAiCapabilitiesOptions,
-): WorkersAiCapabilities => {
+export const createWorkersAiCapabilities = (options: {
+    binding: AiBinding
+    models: Pick<AiTaskModels, 'catalogEnrichment' | 'changelogTranslation' | 'changelogSlug'>
+}): WorkersAiCapabilities => {
     const workersAi = createWorkersAI({ binding: options.binding, providers: [openaiProvider] })
-    const catalogResultSchema = z.object({
-        displayName: z.string().min(1),
-    })
-    const translationResultSchema = z.object({
-        title: z.string().min(1),
-        content: z.string().min(1),
-    })
+    const catalogSchema = z.object({ displayName: z.string().min(1) })
+    const translationSchema = z.object({ title: z.string().min(1), content: z.string().min(1) })
 
     return {
         catalogDisplayNameGenerator: {
             async generate(input) {
                 const examples = input.examples?.length
-                    ? `\n既存アイテムの例:\n${input.examples
-                          .map((item) => `${item.name}: ${item.displayName ?? ''}`)
-                          .join('\n')}`
+                    ? `\n既存アイテムの例:\n${input.examples.map((i) => `${i.name}: ${i.displayName ?? ''}`).join('\n')}`
                     : ''
                 const { output } = await generateText({
                     model: workersAi(options.models.catalogEnrichment),
                     system: catalogSystemPrompt,
-                    prompt: `${JSON.stringify({
-                        name: input.name,
-                        description: input.description,
-                        readme: input.readme,
-                    })}${examples}`,
-                    output: Output.object({ schema: catalogResultSchema }),
+                    prompt: `${JSON.stringify({ name: input.name, description: input.description, readme: input.readme })}${examples}`,
+                    output: Output.object({ schema: catalogSchema }),
                 })
-
                 return output.displayName.replaceAll('　', ' ').trim()
             },
         },
@@ -98,7 +77,7 @@ export const createWorkersAiCapabilities = (
                     model: workersAi(options.models.changelogTranslation),
                     system: 'You are a professional translator. Preserve Markdown formatting.',
                     prompt: `Translate this changelog from ${input.sourceLocale} to ${input.targetLocale}.\n\nTitle: ${input.title}\n\nContent:\n${input.content}`,
-                    output: Output.object({ schema: translationResultSchema }),
+                    output: Output.object({ schema: translationSchema }),
                 })
                 return output
             },
@@ -123,9 +102,11 @@ export const createWorkersAiCapabilities = (
     }
 }
 
-export const createCatalogItemClassifier = (
-    options: CatalogItemClassifierOptions,
-): CatalogItemClassifier => {
+export const createCatalogItemClassifier = (options: {
+    binding: AiBinding
+    model: string
+    itemCategories: readonly [ItemCategory, ...ItemCategory[]]
+}): CatalogItemClassifier => {
     const choices = [...options.itemCategories, 'unknown'] as [
         CatalogClassificationChoice,
         ...CatalogClassificationChoice[],
@@ -141,13 +122,11 @@ export const createCatalogItemClassifier = (
             }),
         }),
     })
-    const criteria = Object.fromEntries(
-        choices.map((category) => [category, categoryCriteria[category]]),
-    )
+    const criteria = Object.fromEntries(choices.map((c) => [c, categoryCriteria[c]]))
 
     return {
         async classify(input, classifyOptions) {
-            const response = responseSchema.parse(
+            const { answers, model } = responseSchema.parse(
                 await options.binding.run(
                     options.model,
                     {
@@ -165,10 +144,10 @@ export const createCatalogItemClassifier = (
                 ),
             )
             return {
-                category: response.answers.category.choice,
-                confidence: response.answers.category.confidence,
-                probabilities: response.answers.category.probabilities,
-                model: response.model,
+                category: answers.category.choice,
+                confidence: answers.category.confidence,
+                probabilities: answers.category.probabilities,
+                model,
             }
         },
     }

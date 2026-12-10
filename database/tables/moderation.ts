@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm'
-import { foreignKey, index, integer, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, integer, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 import { idempotencyRequests, users } from './auth'
 import { catalogItems } from './catalog'
-import { boolean, identity, now, timestamp } from './columns'
+import { boolean, fk, identity, now, timestamp, timestamps } from './columns'
 import { setups } from './setups'
 
 export const auditActionType = [
@@ -38,6 +38,25 @@ export const auditTargetType = [
     'image',
 ] as const
 
+const reportBaseColumns = () => ({
+    id: identity(),
+    createdAt: timestamp().default(now).notNull(),
+    reporterId: text().notNull(),
+    comment: text(),
+    isResolved: boolean().default(false).notNull(),
+    idempotencyRequestId: text()
+        .unique()
+        .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
+})
+
+const spamReportReasonColumns = () => ({
+    spam: boolean().default(false).notNull(),
+    hate: boolean().default(false).notNull(),
+    infringe: boolean().default(false).notNull(),
+    badImage: boolean().default(false).notNull(),
+    other: boolean().default(false).notNull(),
+})
+
 export const feedbacks = snakeCase.table(
     'feedbacks',
     {
@@ -52,118 +71,59 @@ export const feedbacks = snakeCase.table(
             .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
     },
     (table) => [
-        index('feedbacks_id_index').on(table.id),
         index('feedbacks_fingerprint_index').on(table.fingerprint),
+        index('feedbacks_closed_created_idx').on(table.isClosed, table.createdAt),
     ],
 )
 
 export const itemReports = snakeCase.table(
     'item_reports',
     {
-        id: identity(),
-        createdAt: timestamp().default(now).notNull(),
-        reporterId: text().notNull(),
+        ...reportBaseColumns(),
         catalogItemId: text()
             .notNull()
             .references(() => catalogItems.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
         nameError: boolean().default(false).notNull(),
         irrelevant: boolean().default(false).notNull(),
         other: boolean().default(false).notNull(),
-        comment: text(),
-        isResolved: boolean().default(false).notNull(),
-        idempotencyRequestId: text()
-            .unique()
-            .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
     },
     (table) => [
-        index('item_reports_id_index').on(table.id),
         index('item_reports_catalog_item_id_index').on(table.catalogItemId),
         index('item_reports_reporter_id_index').on(table.reporterId),
-        foreignKey({
-            name: 'item_reports_reporter_id_fkey',
-            columns: [table.reporterId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        index('item_reports_resolved_created_idx').on(table.isResolved, table.createdAt),
+        fk('item_reports_reporter_id_fkey', table.reporterId, users.id),
     ],
 )
 
 export const setupReports = snakeCase.table(
     'setup_reports',
     {
-        id: identity(),
-        createdAt: timestamp().default(now).notNull(),
-        reporterId: text().notNull(),
+        ...reportBaseColumns(),
         setupId: text().notNull(),
-        spam: boolean().default(false).notNull(),
-        hate: boolean().default(false).notNull(),
-        infringe: boolean().default(false).notNull(),
-        badImage: boolean().default(false).notNull(),
-        other: boolean().default(false).notNull(),
-        comment: text(),
-        isResolved: boolean().default(false).notNull(),
-        idempotencyRequestId: text()
-            .unique()
-            .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
+        ...spamReportReasonColumns(),
     },
     (table) => [
-        index('setup_reports_id_index').on(table.id),
         index('setup_reports_setup_id_index').on(table.setupId),
         index('setup_reports_reporter_id_index').on(table.reporterId),
-        foreignKey({
-            name: 'setup_reports_reporter_id_fkey',
-            columns: [table.reporterId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'setup_reports_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        index('setup_reports_resolved_created_idx').on(table.isResolved, table.createdAt),
+        fk('setup_reports_reporter_id_fkey', table.reporterId, users.id),
+        fk('setup_reports_setup_id_fkey', table.setupId, setups.id),
     ],
 )
 
 export const userReports = snakeCase.table(
     'user_reports',
     {
-        id: identity(),
-        createdAt: timestamp().default(now).notNull(),
-        reporterId: text().notNull(),
+        ...reportBaseColumns(),
         reporteeId: text().notNull(),
-        spam: boolean().default(false).notNull(),
-        hate: boolean().default(false).notNull(),
-        infringe: boolean().default(false).notNull(),
-        badImage: boolean().default(false).notNull(),
-        other: boolean().default(false).notNull(),
-        comment: text(),
-        isResolved: boolean().default(false).notNull(),
-        idempotencyRequestId: text()
-            .unique()
-            .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
+        ...spamReportReasonColumns(),
     },
     (table) => [
-        index('user_reports_id_index').on(table.id),
         index('user_reports_reporter_id_index').on(table.reporterId),
         index('user_reports_reportee_id_index').on(table.reporteeId),
-        foreignKey({
-            name: 'user_reports_reporter_id_fkey',
-            columns: [table.reporterId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'user_reports_reportee_id_fkey',
-            columns: [table.reporteeId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        index('user_reports_resolved_created_idx').on(table.isResolved, table.createdAt),
+        fk('user_reports_reporter_id_fkey', table.reporterId, users.id),
+        fk('user_reports_reportee_id_fkey', table.reporteeId, users.id),
     ],
 )
 
@@ -192,13 +152,7 @@ export const auditLogs = snakeCase.table(
         index('audit_logs_action_index').on(table.action),
         index('audit_logs_target_type_index').on(table.targetType),
         index('audit_logs_target_id_index').on(table.targetId),
-        foreignKey({
-            name: 'audit_logs_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('set null')
-            .onUpdate('cascade'),
+        fk('audit_logs_user_id_fkey', table.userId, users.id, 'set null'),
     ],
 )
 
@@ -222,11 +176,7 @@ export const emails = snakeCase.table(
         isRead: boolean().default(false).notNull(),
         isArchived: boolean().default(false).notNull(),
         receivedAt: timestamp().notNull(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
     },
     (table) => [
         uniqueIndex('emails_message_id_idx').on(table.messageId),

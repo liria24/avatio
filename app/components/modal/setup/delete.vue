@@ -1,14 +1,8 @@
 <script setup lang="ts">
-interface Props {
-    setupId: Setup['id']
-}
-const { setupId } = defineProps<Props>()
-
+const { setupId } = defineProps<{ setupId: Setup['id'] }>()
 const emit = defineEmits(['close'])
 const localePath = useLocalePath()
-
 const { deleteSetup: deleteSetupAction } = useDeleteSetup(setupId)
-
 const deleteSetup = async () => {
     await deleteSetupAction()
     emit('close')
@@ -17,16 +11,7 @@ const deleteSetup = async () => {
 </script>
 
 <template>
-    <UModal
-        :title="$t('modal.deleteSetup.confirm')"
-        :ui="{
-            header: 'p-4 sm:p-4 min-h-0',
-            body: 'p-4 sm:p-4',
-            footer: 'p-4 sm:p-4',
-            content: 'max-w-xl p-4 sm:p-8 rounded-2xl divide-y-0',
-            close: 'sm:top-6 sm:right-6',
-        }"
-    >
+    <UModal :title="$t('modal.deleteSetup.confirm')" :ui="MODAL_DIALOG_UI">
         <template #body>
             <UAlert
                 icon="mingcute:alert-diamond-fill"
@@ -35,7 +20,6 @@ const deleteSetup = async () => {
                 variant="outline"
             />
         </template>
-
         <template #footer>
             <UButton
                 loading-auto

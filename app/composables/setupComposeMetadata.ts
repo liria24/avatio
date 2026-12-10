@@ -1,34 +1,32 @@
 import type { SetupComposeForm } from '@avatio/core/setups'
-import { computed, type Ref } from 'vue'
+import type { Ref } from 'vue'
 
 import type { User } from '../../shared/types/database'
 
 export type ComposeUser = Pick<User, 'id' | 'username' | 'name' | 'image'>
 export type ComposeCoauthor = SetupComposeForm['coauthors'][number] & { user: ComposeUser }
 
-interface SetupComposeMetadataOptions {
-    values: Readonly<Ref<SetupComposeForm>>
-    userEntities: Ref<Record<string, ComposeUser>>
-    setTags: (tags: SetupComposeForm['tags']) => void
-    setCoauthors: (coauthors: SetupComposeForm['coauthors']) => void
-}
-
 export const useSetupComposeMetadata = ({
     values,
     userEntities,
     setTags,
-    setCoauthors: updateCoauthorsField,
-}: SetupComposeMetadataOptions) => {
+    setCoauthors: updateCoauthors,
+}: {
+    values: Readonly<Ref<SetupComposeForm>>
+    userEntities: Ref<Record<string, ComposeUser>>
+    setTags: (tags: SetupComposeForm['tags']) => void
+    setCoauthors: (coauthors: SetupComposeForm['coauthors']) => void
+}) => {
     const toast = useToast()
     const { t } = useI18n()
 
     const coauthors = computed<ComposeCoauthor[]>(() =>
-        values.value.coauthors.map((coauthor) => ({
-            ...coauthor,
-            user: userEntities.value[coauthor.userId] ?? {
-                id: coauthor.userId,
-                username: coauthor.username,
-                name: coauthor.username,
+        values.value.coauthors.map((c) => ({
+            ...c,
+            user: userEntities.value[c.userId] ?? {
+                id: c.userId,
+                username: c.username,
+                name: c.username,
                 image: null,
             },
         })),
@@ -48,33 +46,23 @@ export const useSetupComposeMetadata = ({
         }
         setTags([...values.value.tags, normalized])
     }
-
-    const removeTag = (tag: string) =>
-        setTags(values.value.tags.filter((candidate) => candidate !== tag))
-
+    const removeTag = (tag: string) => setTags(values.value.tags.filter((c) => c !== tag))
     const addCoauthor = (user: ComposeUser) => {
         if (!user?.username || values.value.coauthors.some(({ userId }) => userId === user.id))
             return
         userEntities.value = { ...userEntities.value, [user.id]: user }
-        updateCoauthorsField([
+        updateCoauthors([
             ...values.value.coauthors,
             { userId: user.id, username: user.username, note: '' },
         ])
     }
-
     const removeCoauthor = (userId: string) =>
-        updateCoauthorsField(
-            values.value.coauthors.filter((coauthor) => coauthor.userId !== userId),
-        )
-
+        updateCoauthors(values.value.coauthors.filter((c) => c.userId !== userId))
     const setCoauthors = (next: ComposeCoauthor[]) =>
-        updateCoauthorsField(next.map(({ userId, username, note }) => ({ userId, username, note })))
-
+        updateCoauthors(next.map(({ userId, username, note }) => ({ userId, username, note })))
     const updateCoauthorNote = (userId: string, note: string) =>
-        updateCoauthorsField(
-            values.value.coauthors.map((coauthor) =>
-                coauthor.userId === userId ? { ...coauthor, note } : coauthor,
-            ),
+        updateCoauthors(
+            values.value.coauthors.map((c) => (c.userId === userId ? { ...c, note } : c)),
         )
 
     return {

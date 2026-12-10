@@ -4,17 +4,15 @@ import { z } from 'zod'
 
 export default promiseEventHandler(async ({ event, db }) => {
     await requireAdminSession(event)
-    const { id } = await validateParams(z.object({ id: z.string().min(1) }))
-    const { categoryOverride } = await validateBody(
-        z.object({ categoryOverride: itemCategorySchema.nullable() }),
-        { sanitize: true },
-    )
+    const [{ id }, { categoryOverride }] = await Promise.all([
+        validateParams(z.object({ id: z.string().min(1) })),
+        validateBody(z.object({ categoryOverride: itemCategorySchema.nullable() }), {
+            sanitize: true,
+        }),
+    ])
     const [updated] = await db
         .update(catalogItems)
-        .set({
-            categoryOverride,
-            categoryOverrideOrigin: categoryOverride ? 'manual' : null,
-        })
+        .set({ categoryOverride, categoryOverrideOrigin: categoryOverride ? 'manual' : null })
         .where(
             and(
                 eq(catalogItems.id, id),

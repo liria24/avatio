@@ -22,20 +22,22 @@ export const useSetupComposeImages = (
     const completedUploads = new Map<string, string>()
     let queue = Promise.resolve()
 
+    const spliceOrder = (id: string) => {
+        const idx = uploadOrder.indexOf(id)
+        if (idx >= 0) uploadOrder.splice(idx, 1)
+    }
+
     const insertCompletedUpload = (id: string, url: string) => {
         completedUploads.set(id, url)
         const order = uploadOrder.indexOf(id)
-        const previous = uploadOrder
-            .slice(0, order)
-            .reverse()
-            .map((candidate) => completedUploads.get(candidate))
-            .find((candidate) => candidate && images.value.includes(candidate))
-        const next = uploadOrder
-            .slice(order + 1)
-            .map((candidate) => completedUploads.get(candidate))
-            .find((candidate) => candidate && images.value.includes(candidate))
-        const index = previous
-            ? images.value.indexOf(previous) + 1
+        const findPresent = (ids: string[]) =>
+            ids
+                .map((c) => completedUploads.get(c))
+                .find((c): c is string => Boolean(c && images.value.includes(c)))
+        const prev = findPresent(uploadOrder.slice(0, order).reverse())
+        const next = findPresent(uploadOrder.slice(order + 1))
+        const index = prev
+            ? images.value.indexOf(prev) + 1
             : next
               ? images.value.indexOf(next)
               : images.value.length
@@ -44,12 +46,9 @@ export const useSetupComposeImages = (
 
     const getImageId = (url: string) => metadata.value[url]?.id ?? url
     const getSelectedImageMetadata = () => {
-        const entries = images.value
-            .map((url) => {
-                const value = metadata.value[url]
-                return value ? ([url, value] as const) : null
-            })
-            .filter((entry): entry is readonly [string, SetupImageMetadata] => entry !== null)
+        const entries = images.value.flatMap((url) =>
+            metadata.value[url] ? [[url, metadata.value[url]] as const] : [],
+        )
         return entries.length ? Object.fromEntries(entries) : undefined
     }
 
@@ -57,22 +56,22 @@ export const useSetupComposeImages = (
         if (upload.cancelled) return
         upload.status = 'uploading'
         try {
-            const image = await uploadImage(upload.file, 'setup')
+            const { url, themeColors, ...rest } = await uploadImage(upload.file, 'setup')
             if (upload.cancelled) return
             metadata.value = {
                 ...metadata.value,
-                [image.url]: {
+                [url]: {
                     id: upload.id,
-                    objectKey: image.objectKey,
-                    contentType: image.contentType,
-                    size: image.size,
-                    etag: image.etag,
-                    width: image.width,
-                    height: image.height,
-                    themeColors: image.themeColors.length ? image.themeColors : null,
+                    objectKey: rest.objectKey,
+                    contentType: rest.contentType,
+                    size: rest.size,
+                    etag: rest.etag,
+                    width: rest.width,
+                    height: rest.height,
+                    themeColors: themeColors.length ? themeColors : null,
                 },
             }
-            insertCompletedUpload(upload.id, image.url)
+            insertCompletedUpload(upload.id, url)
             uploads.value = uploads.value.filter(({ id }) => id !== upload.id)
         } catch (error) {
             if (upload.cancelled) return
@@ -91,8 +90,8 @@ export const useSetupComposeImages = (
     }
 
     const processImages = (files: FileList | File[] | null) => {
-        const remaining = 4 - images.value.length - uploads.value.length
-        for (const file of Array.from(files ?? []).slice(0, Math.max(remaining, 0))) {
+        const remaining = Math.max(4 - images.value.length - uploads.value.length, 0)
+        for (const file of Array.from(files ?? []).slice(0, remaining)) {
             const upload: SetupImageUpload = {
                 id: crypto.randomUUID(),
                 file,
@@ -106,15 +105,14 @@ export const useSetupComposeImages = (
     }
 
     const cancelUpload = (id: string) => {
-        const upload = uploads.value.find((candidate) => candidate.id === id)
+        const upload = uploads.value.find((c) => c.id === id)
         if (upload) upload.cancelled = true
-        uploads.value = uploads.value.filter((candidate) => candidate.id !== id)
-        const order = uploadOrder.indexOf(id)
-        if (order >= 0) uploadOrder.splice(order, 1)
+        uploads.value = uploads.value.filter((c) => c.id !== id)
+        spliceOrder(id)
     }
 
     const retryUpload = (id: string) => {
-        const upload = uploads.value.find((candidate) => candidate.id === id)
+        const upload = uploads.value.find((c) => c.id === id)
         if (!upload || upload.status !== 'failed') return
         upload.status = 'queued'
         enqueue(upload)
@@ -130,19 +128,11 @@ export const useSetupComposeImages = (
     const removeImage = (index: number) => {
         const removed = images.value[index]
         if (!removed) return
-        const nextMetadata = { ...metadata.value }
-        const uploadId = nextMetadata[removed]?.id
-        if (uploadId && completedUploads.has(uploadId)) {
-            completedUploads.delete(uploadId)
-            const order = uploadOrder.indexOf(uploadId)
-            if (order >= 0) uploadOrder.splice(order, 1)
-        }
-        Reflect.deleteProperty(nextMetadata, removed)
-        metadata.value = nextMetadata
-        setImages(images.value.filter((_, imageIndex) => imageIndex !== index))
+        const { [removed]: meta, ...rest } = metadata.value
+        if (meta?.id && completedUploads.delete(meta.id)) spliceOrder(meta.id)
+        metadata.value = rest
+        setImages(images.value.filter((_, i) => i !== index))
     }
-
-    const reorderImages = (next: string[]) => setImages(next)
 
     return {
         getImageId,
@@ -154,6 +144,6 @@ export const useSetupComposeImages = (
         cancelAllUploads,
         retryUpload,
         removeImage,
-        reorderImages,
+        reorderImages: (next: string[]) => setImages(next),
     }
 }

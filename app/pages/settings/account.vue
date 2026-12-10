@@ -1,58 +1,58 @@
 <script lang="ts" setup>
-definePageMeta({
-    auth: 'user',
-})
+definePageMeta({ auth: 'user' })
 
-const toast = useToast()
+const toast = useActionToast()
 const { t, localeProperties } = useI18n()
 const localePath = useLocalePath()
 const { user, signOut } = useUserSession()
 const auth = useAuthClient()
 const { data: sessions, load: loadSessions, revokeOtherSessions } = useDeviceSessions()
-await loadSessions()
-
 const modalDeleteUser = ref(false)
+const [, { data: linkedAccounts }] = await Promise.all([
+    loadSessions(),
+    useFetch('/api/users/me/accounts'),
+])
 
-const { data: linkedAccounts } = await useFetch('/api/users/me/accounts')
-
-const providers: Record<string, { name: string; icon: string }> = {
-    twitter: {
-        name: 'X (Twitter)',
-        icon: 'mingcute:social-x-fill',
-    },
-    credential: {
-        name: 'Email/Password',
-        icon: 'mingcute:user-4-fill',
-    },
+const PROVIDERS: Record<string, { name: string; icon: string }> = {
+    twitter: { name: 'X (Twitter)', icon: 'mingcute:social-x-fill' },
+    credential: { name: 'Email/Password', icon: 'mingcute:user-4-fill' },
 }
+const sessionCards = computed(() =>
+    [
+        {
+            key: 'others',
+            title: t('settings.account.logoutOthers'),
+            description: t('settings.account.logoutOthersDesc'),
+            button: t('settings.account.logoutOthersButton'),
+            action: () => revokeOtherSessions(),
+        },
+        (sessions.value?.length || 0) > 1 && {
+            key: 'all',
+            title: t('settings.account.logoutAll'),
+            description: t('settings.account.logoutAllDesc'),
+            button: t('settings.account.logoutAllButton'),
+            action: () => signOut(),
+        },
+    ].filter((c): c is Exclude<typeof c, false> => Boolean(c)),
+)
 
 const deleteUser = async () => {
     try {
         if (!auth) throw new Error('Auth client is unavailable.')
         await auth.deleteUser({ callbackURL: localePath({ path: '/' }) })
-
-        toast.add({
-            icon: 'mingcute:check-line',
-            title: t('settings.account.toast.deleted'),
+        toast.success(t('settings.account.toast.deleted'), {
             description: t('settings.account.toast.deleteDescription'),
-            color: 'success',
         })
         navigateTo(localePath({ path: '/' }), { external: true })
     } catch (error) {
         console.error('Error deleting user:', error)
-        toast.add({
-            icon: 'mingcute:close-line',
-            title: t('settings.account.toast.deleteFailed'),
+        toast.error(t('settings.account.toast.deleteFailed'), {
             description: t('settings.account.toast.deleteFailedDescription'),
-            color: 'error',
         })
     }
 }
 
-useSeo({
-    title: t('settings.title'),
-    description: t('settings.description'),
-})
+useSeo({ title: t('settings.title'), description: t('settings.description') })
 </script>
 
 <template>
@@ -69,7 +69,6 @@ useSeo({
             <h3 class="text-muted text-sm leading-none font-semibold text-nowrap">
                 {{ $t('settings.account.linkedAccounts') }}
             </h3>
-
             <UCard :ui="{ body: 'flex flex-col gap-6' }">
                 <div
                     v-for="account in linkedAccounts"
@@ -77,12 +76,10 @@ useSeo({
                     class="flex items-center gap-3"
                 >
                     <Icon
-                        :name="providers[account.providerId]?.icon || 'mingcute:question-fill'"
+                        :name="PROVIDERS[account.providerId]?.icon || 'mingcute:question-fill'"
                         size="24"
                     />
-                    <span class="font-medium">
-                        {{ providers[account.providerId]?.name }}
-                    </span>
+                    <span class="font-medium">{{ PROVIDERS[account.providerId]?.name }}</span>
                     <UBadge
                         icon="mingcute:check-line"
                         :label="
@@ -104,40 +101,23 @@ useSeo({
             <h3 class="text-muted text-sm leading-none font-semibold text-nowrap">
                 {{ $t('settings.account.manage') }}
             </h3>
-
             <UPageCard
-                :title="$t('settings.account.logoutOthers')"
-                :description="$t('settings.account.logoutOthersDesc')"
+                v-for="card in sessionCards"
+                :key="card.key"
+                :title="card.title"
+                :description="card.description"
                 orientation="horizontal"
                 variant="naked"
             >
                 <UButton
-                    :label="$t('settings.account.logoutOthersButton')"
+                    :label="card.button"
                     color="neutral"
                     variant="subtle"
                     block
                     class="ml-auto w-fit min-w-48"
-                    @click="revokeOtherSessions()"
+                    @click="card.action()"
                 />
             </UPageCard>
-
-            <UPageCard
-                v-if="(sessions?.length || 0) > 1"
-                :title="$t('settings.account.logoutAll')"
-                :description="$t('settings.account.logoutAllDesc')"
-                orientation="horizontal"
-                variant="naked"
-            >
-                <UButton
-                    :label="$t('settings.account.logoutAllButton')"
-                    color="neutral"
-                    variant="subtle"
-                    block
-                    class="ml-auto w-fit min-w-48"
-                    @click="signOut()"
-                />
-            </UPageCard>
-
             <UPageCard
                 :title="$t('settings.account.deleteAccount')"
                 :description="$t('settings.account.deleteAccountDesc')"
@@ -152,7 +132,6 @@ useSeo({
                         block
                         class="ml-auto w-fit min-w-48"
                     />
-
                     <template #body>
                         <UAlert
                             icon="mingcute:delete-2-fill"
@@ -162,7 +141,6 @@ useSeo({
                             variant="subtle"
                         />
                     </template>
-
                     <template #footer>
                         <div class="flex w-full items-center justify-end gap-2">
                             <UButton

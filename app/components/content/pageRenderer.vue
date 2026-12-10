@@ -17,9 +17,7 @@ if (!data.value) throw createError({ statusCode: 404, statusMessage: 'Page not f
 
 const page = computed(() => data.value as AvatioContentPage)
 const frontmatter = computed(() => page.value.frontmatter)
-const commitLogUrl = computed(() => page.value.source.historyUrl)
-
-const ogImage = await useOgImage({
+defineOgImage('Avatio.takumi', {
     title: frontmatter.value.title,
     description: frontmatter.value.description,
 })
@@ -27,7 +25,6 @@ const ogImage = await useOgImage({
 useSeo({
     title: frontmatter.value.title,
     description: frontmatter.value.description,
-    image: ogImage,
     twitterCard: 'summary_large_image',
 })
 useHead(() => frontmatter.value.head ?? {})
@@ -38,9 +35,10 @@ useSeoMeta({
 })
 useRobotsRule(computed(() => frontmatter.value.robots ?? true))
 
-const schemaOrg = frontmatter.value.schemaOrg
-if (schemaOrg) {
-    const nodes = Array.isArray(schemaOrg) ? schemaOrg : [schemaOrg]
+if (frontmatter.value.schemaOrg) {
+    const nodes = Array.isArray(frontmatter.value.schemaOrg)
+        ? frontmatter.value.schemaOrg
+        : [frontmatter.value.schemaOrg]
     useSchemaOrg(nodes as Parameters<typeof useSchemaOrg>[0])
 }
 </script>
@@ -53,11 +51,7 @@ if (schemaOrg) {
             :description="$t('content.fallbackDescription')"
             variant="subtle"
         />
-
-        <h1 class="text-highlighted text-5xl font-bold">
-            {{ frontmatter.title }}
-        </h1>
-
+        <h1 class="text-highlighted text-5xl font-bold">{{ frontmatter.title }}</h1>
         <div class="flex flex-wrap items-center gap-2 empty:hidden">
             <UBadge
                 v-if="frontmatter.version"
@@ -78,8 +72,8 @@ if (schemaOrg) {
                 color="neutral"
             />
             <UButton
-                v-if="commitLogUrl"
-                :to="commitLogUrl"
+                v-if="page.source.historyUrl"
+                :to="page.source.historyUrl"
                 target="_blank"
                 external
                 :label="$t('content.changeLog')"
@@ -103,14 +97,10 @@ if (schemaOrg) {
                 page.source.sourceRevision
             }}</code>
         </div>
-
         <MarkdownDocument
             :value="page.document"
             class="sentence mt-4 whitespace-pre-wrap *:first:mt-0 *:last:mb-0"
         />
-
-        <template #right>
-            <UContentToc :links="page.toc" />
-        </template>
+        <template #right><UContentToc :links="page.toc" /></template>
     </UPage>
 </template>

@@ -1,57 +1,53 @@
-import { itemCategorySchema } from '@avatio/core/catalog'
-import { z } from 'zod'
+import type { ItemCategory, SourceAvailability } from '@avatio/core/catalog'
 
-const catalogSourcePublicSchema = z.object({
-    id: z.string(),
-    providerKey: z.string(),
-    externalId: z.string(),
-    canonicalUrl: z.url(),
-    availability: z.enum(['available', 'withdrawn', 'policy_rejected', 'unknown']),
-    syncState: z.enum(['fresh', 'stale', 'syncing', 'error']),
-    price: z.string().nullable(),
-    popularityCount: z.number().nullable(),
-    publisher: z
-        .object({
-            id: z.string(),
-            providerKey: z.string(),
-            externalId: z.string(),
-            canonicalUrl: z.url(),
-            name: z.string(),
-            image: z.string().nullable(),
-            providerVerified: z.boolean(),
-        })
-        .nullable(),
-    forks: z.number().optional(),
-    version: z.string().optional(),
-    contributors: z.object({ name: z.string(), avatarUrl: z.url().optional() }).array().optional(),
-})
-export type CatalogSourceView = z.infer<typeof catalogSourcePublicSchema>
-
-const catalogItemPublicSchema = z.object({
-    id: z.string(),
-    createdAt: z.iso.datetime(),
-    updatedAt: z.iso.datetime(),
-    name: z.string(),
-    displayNameOverride: z.string().nullable(),
-    category: itemCategorySchema,
-    image: z.string().nullable(),
-    nsfw: z.boolean(),
-    primarySource: catalogSourcePublicSchema.nullable(),
-})
-export type CatalogItemView = z.infer<typeof catalogItemPublicSchema>
-
-export type AdminCatalogItemView = CatalogItemView & {
-    manualCategoryOverride: z.infer<typeof itemCategorySchema> | null
+export interface CatalogPublisherView {
+    id: string
+    providerKey: string
+    externalId: string
+    canonicalUrl: string
+    name: string
+    image: string | null
+    providerVerified: boolean
 }
 
-export const setupEntryPublicSchema = z.object({
-    id: z.string(),
-    position: z.number().int().min(0),
-    catalogItem: catalogItemPublicSchema,
-    category: itemCategorySchema,
-    categoryOverride: itemCategorySchema.nullable(),
-    unsupported: z.boolean(),
-    note: z.string().nullable(),
-    shapekeys: z.object({ name: z.string(), value: z.number() }).array(),
-})
-export type SetupEntryView = z.infer<typeof setupEntryPublicSchema>
+export interface CatalogSourceView {
+    id: string
+    providerKey: string
+    externalId: string
+    canonicalUrl: string
+    availability: SourceAvailability
+    syncState: 'fresh' | 'stale' | 'syncing' | 'error'
+    price: string | null
+    popularityCount: number | null
+    publisher: CatalogPublisherView | null
+    forks?: number
+    version?: string
+    contributors?: { name: string; avatarUrl?: string }[]
+}
+
+export interface CatalogItemView {
+    id: string
+    createdAt: string
+    updatedAt: string
+    name: string
+    displayNameOverride: string | null
+    category: ItemCategory
+    image: string | null
+    nsfw: boolean
+    primarySource: CatalogSourceView | null
+}
+
+export interface AdminCatalogItemView extends CatalogItemView {
+    manualCategoryOverride: ItemCategory | null
+}
+
+export interface SetupEntryView {
+    id: string
+    position: number
+    catalogItem: CatalogItemView
+    category: ItemCategory
+    categoryOverride: ItemCategory | null
+    unsupported: boolean
+    note: string | null
+    shapekeys: { name: string; value: number }[]
+}

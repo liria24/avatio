@@ -1,24 +1,32 @@
-import type { H3Event } from '@nuxt/nitro-server/h3'
+import type { H3Event } from 'nitro/h3'
 
 import { getStageConfig } from '../../config/environment'
 import type { AvatioWorkerEnv } from '../types/cloudflare'
 
-/** Runtime bindings available in requests, background handlers, or local development. */
 type RuntimeEnv = Partial<AvatioWorkerEnv>
+type CloudflareEvent = H3Event & {
+    runtime?: { cloudflare?: { env?: RuntimeEnv } }
+    context?: { cloudflare?: { env?: RuntimeEnv } }
+}
 
 const getGlobalRuntimeEnv = (): RuntimeEnv | undefined =>
     (globalThis as typeof globalThis & { __env__?: RuntimeEnv }).__env__
 
-export const getRuntimeEnv = (event?: H3Event): RuntimeEnv =>
-    import.meta.prerender ? {} : (event?.context?.cloudflare?.env ?? getGlobalRuntimeEnv() ?? {})
+export const getRuntimeEnv = (event?: H3Event): RuntimeEnv => {
+    if (import.meta.prerender) return {}
+    const cfEvent = event as CloudflareEvent | undefined
+    return (
+        cfEvent?.runtime?.cloudflare?.env ??
+        cfEvent?.context?.cloudflare?.env ??
+        getGlobalRuntimeEnv() ??
+        {}
+    )
+}
 
 export const getRuntimeEnvString = (name: keyof RuntimeEnv, event?: H3Event) => {
     const value = getRuntimeEnv(event)[name]
     if (typeof value === 'string' && value) return value
-    if (import.meta.dev) {
-        const value = process.env[name]
-        if (value) return value
-    }
+    if (import.meta.dev && process.env[name]) return process.env[name]
 }
 
 export const getRuntimeStageConfig = (event?: H3Event) =>

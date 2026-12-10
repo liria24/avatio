@@ -1,27 +1,23 @@
 import { SQLiteCatalogRepository } from '@avatio/cloudflare'
 import type { ProviderFetchResult } from '@avatio/core/catalog'
-import { createError, type H3Event } from '@nuxt/nitro-server/h3'
-import { drizzle } from 'drizzle-orm/d1'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createError, type H3Event } from 'nitro/h3'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 
-import { relations } from '../../../database/relations'
 import { queryCatalogItem } from '../../../server/utils/catalog/query'
-import { createTestD1 } from '../../helpers/d1'
+import { createTestDb, qAll, qCount } from '../../helpers/d1'
 
-let database: ReturnType<typeof createTestD1>
-let db: ReturnType<typeof drizzle<typeof relations>>
-let repository: SQLiteCatalogRepository
+let ctx: ReturnType<typeof createTestDb>
+let repo: SQLiteCatalogRepository
 let background: Promise<unknown>[]
 const fetchSource = vi.fn<() => Promise<ProviderFetchResult>>()
-const rateLimit = vi.fn()
-const classifySource = vi.fn()
+const [rateLimit, classifySource] = [vi.fn(), vi.fn()]
+
 beforeEach(() => {
-    database = createTestD1()
-    db = drizzle(database.binding, { relations })
-    repository = new SQLiteCatalogRepository(db, async (queries) => {
-        const first = queries[0]!
-        return (await db.batch([first, ...queries.slice(1)])) as unknown[]
-    })
+    ctx = createTestDb()
+    repo = new SQLiteCatalogRepository(
+        ctx.db,
+        async (q) => (await ctx.db.batch([q[0]!, ...q.slice(1)])) as unknown[],
+    )
     background = []
     rateLimit.mockReset().mockResolvedValue(undefined)
     classifySource.mockReset().mockResolvedValue(undefined)
@@ -43,33 +39,39 @@ beforeEach(() => {
             publisherSourceId: null,
         },
     })
-    Object.entries({
+    for (const [k, v] of Object.entries({
         logger: () => ({ warn: vi.fn() }),
         createError,
         queryCatalogItem,
-        getCatalogRepository: () => repository,
+        getCatalogRepository: () => repo,
         getCatalogProviderRegistry: async () => ({ get: () => ({ fetch: fetchSource }) }),
         getCacheInvalidator: () => ({ invalidate: vi.fn() }),
         enforceRateLimit: rateLimit,
-        runAfterResponse: (promise: Promise<unknown>) => background.push(promise),
+        runAfterResponse: (p: Promise<unknown>) => background.push(p),
         enqueueReferencedCatalogSources: async () => undefined,
         classifyCatalogSource: classifySource,
         generateCatalogDisplayName: async () => 'Short name',
         invalidateCacheResources: vi.fn(),
         EDGE_CACHE_TAGS: { items: 'items' },
-    }).forEach(([key, value]) => vi.stubGlobal(key, value))
+    }))
+        vi.stubGlobal(k, v)
 })
 afterEach(async () => {
     await Promise.all(background)
-    database.sqlite.close()
+    ctx.sqlite.close()
     vi.unstubAllGlobals()
     vi.resetModules()
 })
-const resolve = async (input = 'https://booth.pm/items/123') => {
-    const { resolveCatalogReference } = await import('../../../server/utils/catalog/resolution')
-    return resolveCatalogReference({} as H3Event, db, input, 'user')
-}
-it('resolves a provider reference once and returns the same Avatio ID for later reads', async () => {
+
+const resolve = async (input = 'https://booth.pm/items/123') =>
+    (await import('../../../server/utils/catalog/resolution')).resolveCatalogReference(
+        {} as H3Event,
+        ctx.db,
+        input,
+        'user',
+    )
+
+it('resolves once, reuses canonical identity on normalized refs, and classifies synchronously', async () => {
     const item = await resolve()
     expect(item?.id).not.toBe('123')
     expect(item?.primarySource).toMatchObject({
@@ -84,52 +86,43 @@ it('resolves a provider reference once and returns the same Avatio ID for later 
     expect(rateLimit).toHaveBeenCalledTimes(2)
     expect(rateLimit).toHaveBeenCalledWith({ binding: 'RATE_LIMIT_ITEM_RESOLUTION', key: 'user' })
     expect(classifySource).toHaveBeenCalledTimes(2)
-    expect((await repository.findSource(item!.primarySource!.id))?.syncLeaseToken).toBeNull()
+    expect((await repo.findSource(item!.primarySource!.id))?.syncLeaseToken).toBeNull()
+
+    expect((await resolve('https://booth.pm/items/00123'))?.id).toBe(item?.id)
+    expect(qCount(ctx.sqlite, 'catalog_items')).toBe(1)
+    expect(qAll(ctx.sqlite, 'SELECT external_id FROM item_sources')).toEqual([
+        { external_id: '123' },
+    ])
+    expect(fetchSource).toHaveBeenCalledTimes(2)
 })
-it('rejects unsupported references and enforces the limit before creating Catalog data', async () => {
+
+it('rejects unsupported refs, enforces rate limits before writes, and separates transient errors from withdrawal', async () => {
     await expect(resolve('https://private.example/items/123')).rejects.toMatchObject({
         statusCode: 400,
     })
-    rateLimit.mockRejectedValue(createError({ statusCode: 429 }))
+    rateLimit.mockRejectedValueOnce(createError({ statusCode: 429 }))
     await expect(resolve()).rejects.toMatchObject({ statusCode: 429 })
     expect(fetchSource).not.toHaveBeenCalled()
-    expect(
-        database.sqlite.prepare('SELECT count(*) AS count FROM catalog_items').get()?.count,
-    ).toBe(0)
-})
-it('keeps transient errors separate from withdrawal and releases failed leases', async () => {
-    await repository.ensureSource({
+    expect(qCount(ctx.sqlite, 'catalog_items')).toBe(0)
+
+    await repo.ensureSource({
         providerKey: 'booth',
         externalId: '123',
         canonicalUrl: 'https://booth.pm/items/123',
     })
-    fetchSource.mockResolvedValue({ status: 'transient_error', errorKind: 'timeout' })
+    fetchSource.mockResolvedValueOnce({ status: 'transient_error', errorKind: 'timeout' })
     await expect(resolve()).rejects.toMatchObject({ statusCode: 503 })
-    expect(await repository.findSourceByExternalId('booth', '123')).toMatchObject({
+    expect(await repo.findSourceByExternalId('booth', '123')).toMatchObject({
         availability: 'unknown',
         syncState: 'error',
         syncLeaseToken: null,
     })
-    database.sqlite.exec('UPDATE item_sources SET next_check_at = 0')
-    fetchSource.mockRejectedValue(new Error('Publisher write failed'))
+    ctx.sqlite.exec('UPDATE item_sources SET next_check_at = 0')
+    fetchSource.mockRejectedValueOnce(new Error('Publisher write failed'))
     await expect(resolve()).rejects.toThrow('Publisher write failed')
-    expect(await repository.findSourceByExternalId('booth', '123')).toMatchObject({
+    expect(await repo.findSourceByExternalId('booth', '123')).toMatchObject({
         availability: 'unknown',
         syncState: 'stale',
         syncLeaseToken: null,
     })
-})
-
-it('reuses the canonical identity when the provider normalizes an entered reference', async () => {
-    const item = await resolve()
-    await Promise.all(background)
-    const normalized = await resolve('https://booth.pm/items/00123')
-    expect(normalized?.id).toBe(item?.id)
-    expect(
-        database.sqlite.prepare('SELECT count(*) AS count FROM catalog_items').get()?.count,
-    ).toBe(1)
-    expect(database.sqlite.prepare('SELECT external_id FROM item_sources').all()).toEqual([
-        { external_id: '123' },
-    ])
-    expect(fetchSource).toHaveBeenCalledTimes(2)
 })

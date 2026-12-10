@@ -9,17 +9,12 @@ interface ResolveSetupImageDataOptions {
 }
 
 export const withSetupImageUrls = async <
-    T extends {
-        id?: string | number
-        stableId: string
-        position?: number
-        objectKey: string
-    },
+    T extends { id?: string | number; stableId: string; position?: number; objectKey: string },
 >(
     images: T[],
-) => {
-    const storage = useServerFiles()
-    return await Promise.all(
+    storage = useServerFiles(),
+) =>
+    Promise.all(
         [...images]
             .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
             .map(async ({ id: _id, stableId, position = 0, ...image }) => ({
@@ -29,7 +24,6 @@ export const withSetupImageUrls = async <
                 url: await storage.url(image.objectKey),
             })),
     )
-}
 
 export const isUserSetupImageKey = (objectKey: string, userId: string) =>
     objectKey.startsWith(`setup/${userId}/`)
@@ -39,10 +33,9 @@ export const resolveSetupImageData = async (
     { userId, setupId, images = [], imageMetadata }: ResolveSetupImageDataOptions,
 ) => {
     if (!images.length) return []
-
-    const objectKeys = images
-        .map((url) => imageMetadata?.[url]?.objectKey ?? (url.includes('://') ? null : url))
-        .filter((objectKey): objectKey is string => Boolean(objectKey))
+    const getObjectKey = (url: string) =>
+        imageMetadata?.[url]?.objectKey ?? (url.includes('://') ? null : url)
+    const objectKeys = images.map(getObjectKey).filter((k): k is string => Boolean(k))
     if (new Set(objectKeys).size !== objectKeys.length)
         throw serverError.badRequest({ responseMessage: 'Duplicate setup image.' })
 
@@ -68,55 +61,43 @@ export const resolveSetupImageData = async (
                       ),
                   )
             : []
-    const existingByObjectKey = new Map(existingImages.map((image) => [image.objectKey, image]))
+    const existingByKey = new Map(existingImages.map((img) => [img.objectKey, img]))
 
     const resolvedImages = images.map((url, position) => {
-        const metadata = imageMetadata?.[url]
-        const objectKey = metadata?.objectKey ?? (url.includes('://') ? null : url)
-
-        const existing = objectKey ? existingByObjectKey.get(objectKey) : undefined
-        if (existing)
-            return {
-                ...existing,
-                position,
-            }
-
-        if (metadata) {
-            if (!isUserSetupImageKey(metadata.objectKey, userId))
-                throw serverError.badRequest({
-                    responseMessage: 'Invalid image key.',
-                })
-
-            return {
-                id: undefined,
-                stableId: metadata.id ?? crypto.randomUUID(),
-                position,
-                objectKey: metadata.objectKey,
-                width: metadata.width,
-                height: metadata.height,
-                themeColors: metadata.themeColors?.length ? metadata.themeColors : null,
-                contentType: metadata.contentType ?? null,
-                size: metadata.size ?? null,
-                etag: metadata.etag ?? null,
-            }
+        const meta = imageMetadata?.[url]
+        const objectKey = getObjectKey(url)
+        const existing = objectKey ? existingByKey.get(objectKey) : undefined
+        if (existing) return { ...existing, position }
+        if (!meta)
+            throw serverError.badRequest({
+                responseMessage: 'Image metadata is required for uploaded setup images.',
+            })
+        if (!isUserSetupImageKey(meta.objectKey, userId))
+            throw serverError.badRequest({ responseMessage: 'Invalid image key.' })
+        return {
+            id: undefined,
+            stableId: meta.id ?? crypto.randomUUID(),
+            position,
+            objectKey: meta.objectKey,
+            width: meta.width,
+            height: meta.height,
+            themeColors: meta.themeColors?.length ? meta.themeColors : null,
+            contentType: meta.contentType ?? null,
+            size: meta.size ?? null,
+            etag: meta.etag ?? null,
         }
-
-        throw serverError.badRequest({
-            responseMessage: 'Image metadata is required for uploaded setup images.',
-        })
     })
 
-    const stableIds = resolvedImages.map(({ stableId }) => stableId)
+    const stableIds = resolvedImages.map((img) => img.stableId)
     if (new Set(stableIds).size !== stableIds.length)
         throw serverError.badRequest({ responseMessage: 'Duplicate setup image ID.' })
-    const claimedImages = await db
+    const claimed = await db
         .select({ stableId: setupImages.stableId, setupId: setupImages.setupId })
         .from(setupImages)
         .where(inArray(setupImages.stableId, stableIds))
-    if (claimedImages.some(({ setupId: claimedSetupId }) => claimedSetupId !== setupId))
+    if (claimed.some((c) => c.setupId !== setupId))
         throw serverError.badRequest({
             responseMessage: 'Setup image ID belongs to another setup.',
         })
-
     return resolvedImages
 }

@@ -85,15 +85,11 @@ describe('OpenAI provider request transport', () => {
     })
 
     it('runs Jev through the default AI Gateway and validates its choice response', async () => {
+        const probabilities = { avatar: 0.91, other: 0.09, unknown: 0 }
         const run = vi.fn().mockResolvedValue({
             model: 'jev-1.13.0',
             answers: {
-                category: {
-                    type: 'choice',
-                    choice: 'avatar',
-                    confidence: 0.91,
-                    probabilities: { avatar: 0.91, other: 0.09, unknown: 0 },
-                },
+                category: { type: 'choice', choice: 'avatar', confidence: 0.91, probabilities },
             },
         })
         const classifier = createCatalogItemClassifier({
@@ -103,12 +99,11 @@ describe('OpenAI provider request transport', () => {
             model: 'typesafe/jev',
             itemCategories: ['avatar', 'other'],
         })
-        const signal = new AbortController().signal
-
+        const { signal } = new AbortController()
         await expect(classifier.classify({ name: 'Avatar' }, { signal })).resolves.toEqual({
             category: 'avatar',
             confidence: 0.91,
-            probabilities: { avatar: 0.91, other: 0.09, unknown: 0 },
+            probabilities,
             model: 'jev-1.13.0',
         })
         expect(run).toHaveBeenCalledWith(

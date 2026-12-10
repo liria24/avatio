@@ -1,15 +1,8 @@
 import { z } from 'zod'
 
-const params = z.object({
-    id: z.string(),
-})
+const params = z.object({ id: z.string() })
 
-export default promiseEventHandler(async ({ event }) => {
-    await requireAdminSession(event)
+export default adminEventHandler(async ({ event }) => {
     const { id: userId } = await validateParams(params)
-    const { headers } = event
-
-    const result = await serverAuth(event).api.removeUser({ headers, body: { userId } })
-
-    return result
+    return serverAuth(event).api.removeUser({ headers: event.headers, body: { userId } })
 })

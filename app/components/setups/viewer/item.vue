@@ -2,48 +2,65 @@
 import { cn } from 'cn'
 import { withoutProtocol, withoutTrailingSlash } from 'ufo'
 
-interface Props {
+const {
+    entry,
+    showNsfw = false,
+    pointCount = 0,
+} = defineProps<{
     entry: SetupEntryView
     showNsfw?: boolean
     pointCount?: number
-}
-const { entry, showNsfw = false, pointCount = 0 } = defineProps<Props>()
-
-const emit = defineEmits<{
-    'report-item': [itemId: string]
-    'show-points': []
 }>()
+const emit = defineEmits<{ 'report-item': [itemId: string]; 'show-points': [] }>()
 
+const { t } = useI18n()
+const localePath = useLocalePath()
 const item = computed(() => entry.catalogItem)
 const source = computed(() => item.value.primarySource)
 const publisher = computed(() => source.value?.publisher)
 const nsfwMask = createRef(entry.catalogItem.nsfw && !showNsfw)
-
+const hasFooter = computed(() =>
+    Boolean(entry.note?.length || entry.unsupported || entry.shapekeys?.length),
+)
 const shopPath = computed(() =>
     withoutTrailingSlash(withoutProtocol(publisher.value?.canonicalUrl || '')),
 )
-
 const providerIcon = computed(() => getCatalogProviderData(source.value?.providerKey).icon)
+const menuItems = computed(() => [
+    {
+        to: localePath({ path: `/search?itemId=${item.value.id}` }),
+        icon: 'mingcute:search-line',
+        label: t('setup.viewer.searchByItem'),
+    },
+    {
+        icon: 'mingcute:flag-3-fill',
+        label: t('setup.viewer.reportItem'),
+        onClick: () => emit('report-item', item.value.id),
+    },
+])
+const stats = computed(() =>
+    [
+        source.value?.popularityCount != null && {
+            icon:
+                source.value.providerKey === 'github'
+                    ? 'mingcute:star-line'
+                    : 'mingcute:heart-line',
+            label: source.value.popularityCount.toLocaleString(),
+        },
+        source.value?.forks != null && {
+            icon: 'mingcute:git-branch-line',
+            label: source.value.forks.toLocaleString(),
+        },
+        source.value?.version && { icon: 'mingcute:tag-line', label: source.value.version },
+    ].filter((s): s is { icon: string; label: string } => Boolean(s)),
+)
 </script>
 
 <template>
     <div
         class="bg-muted/30 ring-accented relative grid grid-flow-col grid-cols-[88px_auto] grid-rows-[auto_auto] gap-4 overflow-clip rounded-xl p-3 ring-1 sm:grid-cols-[max-content_auto] sm:p-4"
     >
-        <UDropdownMenu
-            :items="[
-                {
-                    to: $localePath({ path: `/search?itemId=${item.id}` }),
-                    icon: 'mingcute:search-line',
-                    label: $t('setup.viewer.searchByItem'),
-                },
-                {
-                    icon: 'mingcute:flag-3-fill',
-                    label: $t('setup.viewer.reportItem'),
-                    onClick: () => emit('report-item', item.id),
-                },
-            ]"
-        >
+        <UDropdownMenu :items="menuItems">
             <UButton
                 :aria-label="$t('setup.viewer.showActions')"
                 icon="mingcute:more-2-line"
@@ -60,16 +77,15 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
             :class="
                 cn(
                     'group relative row-span-2 size-fit shrink-0 overflow-hidden rounded-lg select-none',
-                    (entry.note?.length || entry.unsupported || entry.shapekeys?.length) &&
-                        'row-span-1 sm:row-span-2',
+                    hasFooter && 'row-span-1 sm:row-span-2',
                 )
             "
         >
             <template v-if="item.image">
                 <NuxtImg
                     :src="item.image || undefined"
-                    :width="256"
-                    :height="256"
+                    :width="112"
+                    :height="112"
                     format="avif"
                     alt=""
                     loading="lazy"
@@ -79,7 +95,6 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                 <div
                     class="inset-ring-inverted/15 pointer-events-none absolute inset-0 rounded-lg inset-ring-2"
                 />
-
                 <div
                     class="bg-default/80 absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100"
                 >
@@ -103,8 +118,7 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
             :class="
                 cn(
                     'order-last row-span-2 flex flex-col justify-center gap-2 sm:order-0',
-                    (entry.note?.length || entry.unsupported || entry.shapekeys?.length) &&
-                        'row-span-1 sm:pt-1',
+                    hasFooter && 'row-span-1 sm:pt-1',
                 )
             "
         >
@@ -112,7 +126,6 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                 :to="source?.canonicalUrl"
                 target="_blank"
                 external
-                prefetch
                 class="sentence hover:text-muted mr-8 line-clamp-2 w-fit text-left text-sm/relaxed font-semibold transition-colors sm:text-base/relaxed"
             >
                 {{ item.name }}
@@ -131,7 +144,6 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                         :to="publisher.canonicalUrl"
                         target="_blank"
                         external
-                        prefetch
                         class="flex shrink-0 items-center justify-center pr-2"
                     >
                         <div v-if="publisher.image" class="relative">
@@ -151,62 +163,32 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                         </div>
                         <Icon v-else :name="providerIcon" size="16" class="text-muted mt-1" />
                     </NuxtLink>
-
                     <template #content>
-                        <p class="text-sm">
-                            {{ publisher.name }}
-                        </p>
-                        <p class="text-muted">
-                            {{ shopPath }}
-                        </p>
+                        <p class="text-sm">{{ publisher.name }}</p>
+                        <p class="text-muted">{{ shopPath }}</p>
                     </template>
                 </UTooltip>
 
                 <span
                     v-if="source?.price"
                     class="text-muted px-2 font-mono text-xs leading-none text-nowrap"
+                    >{{ source.price }}</span
                 >
-                    {{ source?.price }}
-                </span>
 
                 <div
-                    v-if="source?.popularityCount != null"
+                    v-for="stat in stats"
+                    :key="stat.icon"
                     class="flex w-fit items-center gap-1.5 px-2"
                 >
-                    <Icon
-                        v-if="source?.providerKey === 'github'"
-                        name="mingcute:star-line"
-                        :size="15"
-                        class="text-muted shrink-0"
-                    />
-                    <Icon
-                        v-else
-                        name="mingcute:heart-line"
-                        :size="15"
-                        class="text-muted shrink-0"
-                    />
-                    <span class="text-muted font-mono text-xs leading-none text-nowrap">
-                        {{ source?.popularityCount.toLocaleString() }}
-                    </span>
-                </div>
-
-                <div v-if="source?.forks != null" class="flex w-fit items-center gap-1.5 px-2">
-                    <Icon name="mingcute:git-branch-line" :size="15" class="text-muted shrink-0" />
-                    <span class="text-muted font-mono text-xs leading-none text-nowrap">
-                        {{ source?.forks.toLocaleString() }}
-                    </span>
-                </div>
-
-                <div v-if="source?.version" class="flex w-fit items-center gap-1.5 px-2">
-                    <Icon name="mingcute:tag-line" :size="15" class="text-muted shrink-0" />
-                    <span class="text-muted font-mono text-xs leading-none text-nowrap">
-                        {{ source?.version }}
-                    </span>
+                    <Icon :name="stat.icon" :size="15" class="text-muted shrink-0" />
+                    <span class="text-muted font-mono text-xs leading-none text-nowrap">{{
+                        stat.label
+                    }}</span>
                 </div>
 
                 <UAvatarGroup v-if="source?.contributors?.length" :max="3" size="2xs" class="px-2">
                     <UTooltip
-                        v-for="contributor in source?.contributors"
+                        v-for="contributor in source.contributors"
                         :key="encodeURIComponent(contributor.name)"
                         :text="contributor.name"
                         :delay-duration="100"
@@ -239,11 +221,8 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                     :size="15"
                     class="text-muted/60 mt-[0.2rem] shrink-0"
                 />
-                <p class="sentence text-xs/relaxed whitespace-pre-wrap">
-                    {{ entry.note }}
-                </p>
+                <p class="sentence text-xs/relaxed whitespace-pre-wrap">{{ entry.note }}</p>
             </div>
-
             <UTooltip v-if="pointCount" :text="$t('setup.viewer.showItemPoints')">
                 <UButton
                     icon="mingcute:map-pin-fill"
@@ -254,7 +233,6 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                     @click="emit('show-points')"
                 />
             </UTooltip>
-
             <UTooltip
                 v-if="entry.unsupported"
                 :text="$t('setup.viewer.unavailableForAvatar')"
@@ -264,14 +242,7 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                     <Icon name="mingcute:user-x-fill" :size="15" class="text-muted shrink-0" />
                 </div>
             </UTooltip>
-
-            <UPopover
-                :content="{
-                    align: 'center',
-                    side: 'right',
-                    sideOffset: 8,
-                }"
-            >
+            <UPopover :content="{ align: 'center', side: 'right', sideOffset: 8 }">
                 <UButton
                     v-if="entry.shapekeys?.length"
                     icon="mingcute:union-fill"
@@ -280,23 +251,18 @@ const providerIcon = computed(() => getCatalogProviderData(source.value?.provide
                     size="sm"
                     class="rounded-lg p-2"
                 />
-
                 <template #content>
                     <div class="flex min-w-48 flex-col gap-2 px-2 py-3">
-                        <span class="mx-1 text-sm font-medium">
-                            {{ $t('setup.viewer.shapekeys') }}
-                        </span>
-
+                        <span class="mx-1 text-sm font-medium">{{
+                            $t('setup.viewer.shapekeys')
+                        }}</span>
                         <div class="flex flex-col rounded-lg">
                             <div
                                 v-for="(key, index) in entry.shapekeys"
                                 :key="'shapekey-' + index"
                                 class="odd:bg-muted/40 flex items-center justify-between gap-3 rounded-md px-2 py-1"
                             >
-                                <span class="text-toned font-mono text-xs">
-                                    {{ key.name }}
-                                </span>
-
+                                <span class="text-toned font-mono text-xs">{{ key.name }}</span>
                                 <CopyableButton
                                     :value="key.value.toString()"
                                     :label="

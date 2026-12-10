@@ -7,63 +7,55 @@ type EmailInsert = InferInsertModel<typeof emails>
 interface InboundEmailInput {
     from: string
     to: string
-    headers: {
-        get(name: string): string | null
-    }
+    headers: { get(name: string): string | null }
     raw: ArrayBuffer
     rawSize: number
     receivedAt?: Date
 }
 
-const firstMailbox = (address: Address | undefined) => {
-    if (!address) return null
-    if (Array.isArray(address.group)) return address.group[0] ?? null
-    return address
-}
+const firstMailbox = (address: Address | undefined) =>
+    !address ? null : Array.isArray(address.group) ? (address.group[0] ?? null) : address
 
-const formatAddressList = (addresses: Address[] | undefined, fallback: string) => {
-    const formatted =
-        addresses
-            ?.flatMap((address) => (Array.isArray(address.group) ? address.group : [address]))
-            .map((address) => address.address)
-            .filter(Boolean)
-            .join(', ') || ''
+const formatAddressList = (addresses: Address[] | undefined, fallback: string) =>
+    addresses
+        ?.flatMap((a) => (Array.isArray(a.group) ? a.group : [a]))
+        .map((a) => a.address)
+        .filter(Boolean)
+        .join(', ') || fallback
 
-    return formatted || fallback
-}
-
-const stripHtml = (html: string) =>
-    html
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-
-export const buildEmailSnippet = (text?: string, html?: string) => {
-    const content = text?.trim() || (html ? stripHtml(html) : '')
-    return content.slice(0, 150) || null
-}
-
-const attachmentSize = (content: string | ArrayBuffer | Uint8Array) => {
-    if (typeof content === 'string') return content.length
-    return content.byteLength
-}
+const buildEmailSnippet = (text?: string, html?: string) =>
+    (
+        text?.trim() ||
+        (html
+            ? html
+                  .replace(/<[^>]+>/g, ' ')
+                  .replace(/\s+/g, ' ')
+                  .trim()
+            : '')
+    ).slice(0, 150) || null
 
 const mapAttachments = (email: ParsedEmail): EmailAttachmentMetadata[] =>
-    email.attachments.map((attachment) => ({
-        filename: attachment.filename,
-        size: attachmentSize(attachment.content),
-        type: attachment.mimeType,
+    email.attachments.map((a) => ({
+        filename: a.filename,
+        size: typeof a.content === 'string' ? a.content.length : a.content.byteLength,
+        type: a.mimeType,
         disposition:
-            attachment.disposition === 'inline'
+            a.disposition === 'inline'
                 ? 'inline'
-                : attachment.disposition === 'attachment'
+                : a.disposition === 'attachment'
                   ? 'attachment'
                   : null,
-        contentId: attachment.contentId,
+        contentId: a.contentId,
     }))
 
-const fallbackMessageId = (input: InboundEmailInput, parsed: ParsedEmail) =>
-    [
+export const parseInboundEmail = async (input: InboundEmailInput): Promise<EmailInsert> => {
+    const parsed = await new PostalMime({ attachmentEncoding: 'arraybuffer' }).parse(
+        new Uint8Array(input.raw),
+    )
+    const from = firstMailbox(parsed.from)
+    const html = parsed.html ? sanitizeEmailHtml(parsed.html).trim() : null
+    const text = parsed.text?.trim() || null
+    const fallbackId = [
         'cloudflare',
         input.from,
         input.to,
@@ -72,17 +64,8 @@ const fallbackMessageId = (input: InboundEmailInput, parsed: ParsedEmail) =>
         parsed.subject ?? input.headers.get('subject') ?? '',
     ].join(':')
 
-export const parseInboundEmail = async (input: InboundEmailInput): Promise<EmailInsert> => {
-    const parsed = await new PostalMime({
-        attachmentEncoding: 'arraybuffer',
-    }).parse(new Uint8Array(input.raw))
-    const from = firstMailbox(parsed.from)
-    const html = parsed.html ? sanitizeEmailHtml(parsed.html).trim() : null
-    const text = parsed.text?.trim() || null
-
     return {
-        messageId:
-            parsed.messageId ?? input.headers.get('message-id') ?? fallbackMessageId(input, parsed),
+        messageId: parsed.messageId ?? input.headers.get('message-id') ?? fallbackId,
         subject: parsed.subject ?? input.headers.get('subject'),
         fromAddress: from?.address || input.from,
         fromName: from?.name || null,

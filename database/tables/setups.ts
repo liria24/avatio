@@ -1,18 +1,11 @@
 import { itemCategories } from '@avatio/core/catalog'
-import {
-    foreignKey,
-    index,
-    integer,
-    real,
-    snakeCase,
-    text,
-    uniqueIndex,
-} from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { index, integer, real, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import { nanoid } from 'nanoid'
 
 import { idempotencyRequests, users } from './auth'
 import { catalogItems } from './catalog'
-import { boolean, identity, now, timestamp, uuid } from './columns'
+import { boolean, fk, identity, now, timestamp, timestamps, uuid } from './columns'
 
 export const setups = snakeCase.table(
     'setups',
@@ -20,11 +13,7 @@ export const setups = snakeCase.table(
         id: text()
             .primaryKey()
             .$defaultFn(() => nanoid(8)),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         userId: text().notNull(),
         public: boolean().default(true).notNull(),
         name: text().notNull(),
@@ -36,16 +25,13 @@ export const setups = snakeCase.table(
             .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
     },
     (table) => [
-        index('setups_id_index').on(table.id),
         index('setups_user_id_index').on(table.userId),
         index('setups_name_index').on(table.name),
-        foreignKey({
-            name: 'setups_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        index('setups_public_visible_created_idx')
+            .on(table.createdAt, table.id)
+            .where(sql`${table.hidAt} IS NULL AND ${table.public} = 1`),
+        index('setups_user_visible_created_idx').on(table.userId, table.hidAt, table.createdAt),
+        fk('setups_user_id_fkey', table.userId, users.id),
     ],
 )
 
@@ -62,22 +48,10 @@ export const setupEntries = snakeCase.table(
         note: text(),
     },
     (table) => [
-        index('setup_entries_setup_id_idx').on(table.setupId),
-        index('setup_entries_item_id_idx').on(table.itemId),
-        foreignKey({
-            name: 'setup_entries_item_id_fkey',
-            columns: [table.itemId],
-            foreignColumns: [catalogItems.id],
-        })
-            .onDelete('restrict')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'setup_entries_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        index('setup_entries_setup_position_idx').on(table.setupId, table.position),
+        index('setup_entries_item_setup_idx').on(table.itemId, table.setupId),
+        fk('setup_entries_item_id_fkey', table.itemId, catalogItems.id, 'restrict'),
+        fk('setup_entries_setup_id_fkey', table.setupId, setups.id),
     ],
 )
 
@@ -91,13 +65,7 @@ export const setupEntryShapekeys = snakeCase.table(
     },
     (table) => [
         index('setup_entry_shapekeys_entry_id_idx').on(table.setupEntryId),
-        foreignKey({
-            name: 'setup_entry_shapekeys_entry_id_fkey',
-            columns: [table.setupEntryId],
-            foreignColumns: [setupEntries.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('setup_entry_shapekeys_entry_id_fkey', table.setupEntryId, setupEntries.id),
     ],
 )
 
@@ -109,17 +77,9 @@ export const setupTags = snakeCase.table(
         tag: text().notNull(),
     },
     (table) => [
-        index('setup_tags_id_index').on(table.id),
-        index('setup_tags_setup_id_index').on(table.setupId),
         index('setup_tags_tag_index').on(table.tag),
         uniqueIndex('setup_tags_setup_tag_uidx').on(table.setupId, table.tag),
-        foreignKey({
-            name: 'setup_tags_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('setup_tags_setup_id_fkey', table.setupId, setups.id),
     ],
 )
 
@@ -140,15 +100,8 @@ export const setupImages = snakeCase.table(
         createdAt: timestamp().default(now).notNull(),
     },
     (table) => [
-        index('setup_images_id_index').on(table.id),
-        index('setup_images_setup_id_index').on(table.setupId),
-        foreignKey({
-            name: 'setup_images_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        index('setup_images_setup_position_idx').on(table.setupId, table.position),
+        fk('setup_images_setup_id_fkey', table.setupId, setups.id),
     ],
 )
 
@@ -166,20 +119,8 @@ export const setupImagePoints = snakeCase.table(
         index('setup_image_points_setup_id_idx').on(table.setupId),
         index('setup_image_points_image_id_idx').on(table.imageId),
         index('setup_image_points_entry_id_idx').on(table.setupEntryId),
-        foreignKey({
-            name: 'setup_image_points_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'setup_image_points_entry_id_fkey',
-            columns: [table.setupEntryId],
-            foreignColumns: [setupEntries.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('setup_image_points_setup_id_fkey', table.setupId, setups.id),
+        fk('setup_image_points_entry_id_fkey', table.setupEntryId, setupEntries.id),
     ],
 )
 
@@ -192,24 +133,10 @@ export const setupCoauthors = snakeCase.table(
         note: text(),
     },
     (table) => [
-        index('setup_coauthors_id_index').on(table.id),
-        index('setup_coauthors_setup_id_index').on(table.setupId),
         index('setup_coauthors_user_id_index').on(table.userId),
         uniqueIndex('setup_coauthors_setup_user_uidx').on(table.setupId, table.userId),
-        foreignKey({
-            name: 'setup_coauthors_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'setup_coauthors_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('setup_coauthors_setup_id_fkey', table.setupId, setups.id),
+        fk('setup_coauthors_user_id_fkey', table.userId, users.id),
     ],
 )
 
@@ -217,34 +144,18 @@ export const setupDrafts = snakeCase.table(
     'setup_drafts',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         userId: text().notNull(),
         setupId: text(),
         revision: integer().default(1).notNull(),
         content: text({ mode: 'json' }).notNull(),
     },
     (table) => [
-        index('setup_drafts_id_index').on(table.id),
         index('setup_drafts_setup_id_index').on(table.setupId),
-        index('setup_drafts_user_id_index').on(table.userId),
-        foreignKey({
-            name: 'setup_drafts_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'setup_drafts_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        index('setup_drafts_user_updated_idx').on(table.userId, table.updatedAt),
+        index('setup_drafts_user_setup_idx').on(table.userId, table.setupId),
+        fk('setup_drafts_setup_id_fkey', table.setupId, setups.id),
+        fk('setup_drafts_user_id_fkey', table.userId, users.id),
     ],
 )
 
@@ -256,17 +167,9 @@ export const setupDraftImages = snakeCase.table(
         objectKey: text().notNull(),
     },
     (table) => [
-        index('setup_draft_images_id_index').on(table.id),
-        index('setup_draft_images_setup_draft_id_index').on(table.setupDraftId),
         index('setup_draft_images_object_key_index').on(table.objectKey),
         uniqueIndex('setup_draft_images_draft_object_uidx').on(table.setupDraftId, table.objectKey),
-        foreignKey({
-            name: 'setup_draft_images_setup_draft_id_fkey',
-            columns: [table.setupDraftId],
-            foreignColumns: [setupDrafts.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('setup_draft_images_setup_draft_id_fkey', table.setupDraftId, setupDrafts.id),
     ],
 )
 
@@ -279,23 +182,10 @@ export const bookmarks = snakeCase.table(
         setupId: text().notNull(),
     },
     (table) => [
-        index('bookmarks_id_index').on(table.id),
-        index('bookmarks_user_id_index').on(table.userId),
         index('bookmarks_setup_id_index').on(table.setupId),
+        index('bookmarks_user_created_setup_idx').on(table.userId, table.createdAt, table.setupId),
         uniqueIndex('bookmarks_user_setup_uidx').on(table.userId, table.setupId),
-        foreignKey({
-            name: 'bookmarks_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'bookmarks_setup_id_fkey',
-            columns: [table.setupId],
-            foreignColumns: [setups.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('bookmarks_user_id_fkey', table.userId, users.id),
+        fk('bookmarks_setup_id_fkey', table.setupId, setups.id),
     ],
 )

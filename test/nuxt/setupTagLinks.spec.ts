@@ -1,5 +1,5 @@
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 
 import SetupInfo from '~/components/setups/viewer/info.vue'
 
@@ -29,15 +29,17 @@ describe('Setup tag links', () => {
             })
             const links = wrapper
                 .findAll('a')
-                .filter((link) => link.attributes('href')?.includes('/search?'))
+                .filter((l) => l.attributes('href')?.includes('/search?'))
             expect(links).toHaveLength(tags.length)
-            for (const [index, link] of links.entries()) {
+            for (const [i, link] of links.entries()) {
                 const url = new URL(link.attributes('href')!, 'https://example.test')
-                expect(url.searchParams.get('tag')).toBe(tags[index])
-                expect([...url.searchParams.keys()]).toEqual(['tag'])
-                expect(url.hash).toBe('')
-                expect(link.text()).toBe(tags[index])
-                expect(link.find('b').exists()).toBe(false)
+                expect([
+                    url.searchParams.get('tag'),
+                    [...url.searchParams.keys()],
+                    url.hash,
+                    link.text(),
+                    link.find('b').exists(),
+                ]).toEqual([tags[i], ['tag'], '', tags[i], false])
             }
             wrapper.unmount()
         },

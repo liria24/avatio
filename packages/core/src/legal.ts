@@ -34,20 +34,19 @@ export const resolveLegalStatus = (
     now = new Date(),
 ): LegalStatus => {
     const statuses = documents.map((document): LegalDocumentStatus => {
-        const recorded = acceptances.filter(
-            (acceptance) => acceptance.document === document.document,
-        )
-        const accepted = recorded.some((acceptance) => acceptance.version === document.version)
+        const recorded = acceptances.filter((a) => a.document === document.document)
+        const accepted = recorded.some((a) => a.version === document.version)
         const effectiveAt = new Date(`${document.effectiveDate}T00:00:00.000Z`)
         const legacyAccepted =
             !accepted && Boolean(legacyAcceptedAt && legacyAcceptedAt >= effectiveAt)
+        const active = now >= effectiveAt
         return {
             ...document,
-            active: now >= effectiveAt,
+            active,
             accepted: accepted || legacyAccepted,
             legacyAccepted,
             agreement:
-                now < effectiveAt || accepted || legacyAccepted
+                !active || accepted || legacyAccepted
                     ? null
                     : recorded.length || legacyAcceptedAt
                       ? 'updated'
@@ -55,7 +54,7 @@ export const resolveLegalStatus = (
         }
     })
     return {
-        needsAgreement: statuses.some((status) => status.active && !status.accepted),
+        needsAgreement: statuses.some((s) => s.active && !s.accepted),
         documents: statuses,
     }
 }
@@ -73,20 +72,20 @@ export const resolveLegalAcceptances = (
     now = new Date(),
 ) =>
     requested.map((input) => {
-        const document = current.find((candidate) => candidate.document === input.document)
+        const doc = current.find((c) => c.document === input.document)
         if (
-            !document ||
-            document.version !== input.version ||
-            document.sourceRevision !== input.sourceRevision ||
-            new Date(`${document.effectiveDate}T00:00:00.000Z`) > now
+            !doc ||
+            doc.version !== input.version ||
+            doc.sourceRevision !== input.sourceRevision ||
+            new Date(`${doc.effectiveDate}T00:00:00.000Z`) > now
         )
             throw new Error('Legal document changed or is not yet effective. Review it again.')
         return {
-            document: document.document,
-            version: document.version,
-            sourceRevision: document.sourceRevision,
-            sourceCommit: document.sourceCommit ?? null,
-            sourceLocale: document.locale,
+            document: doc.document,
+            version: doc.version,
+            sourceRevision: doc.sourceRevision,
+            sourceCommit: doc.sourceCommit ?? null,
+            sourceLocale: doc.locale,
             acceptedAt: now,
         }
     })

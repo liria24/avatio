@@ -1,12 +1,40 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
-import type { InternalApi } from 'nitropack/types'
 
-type UserReport = InternalApi['/api/admin/reports/user']['get']['data'][number]
-type SetupReport = InternalApi['/api/admin/reports/setup']['get']['data'][number]
-type ItemReport = InternalApi['/api/admin/reports/item']['get']['data'][number]
+interface ReportActor {
+    id: string
+    username: string
+    name: string
+    image: string | null
+}
+interface ReportBase {
+    id: number
+    createdAt: string
+    comment: string | null
+    isResolved: boolean
+    reporter: ReportActor
+}
+interface ModerationFlags {
+    spam: boolean
+    hate: boolean
+    infringe: boolean
+    badImage: boolean
+    other: boolean
+}
+interface UserReport extends ReportBase, ModerationFlags {
+    reportee: ReportActor & { banned: boolean | null }
+}
+interface SetupReport extends ReportBase, ModerationFlags {
+    setup: { id: string; name: string; hidAt: string | null; images: { url: string }[] }
+}
+interface ItemReport extends ReportBase {
+    nameError: boolean
+    irrelevant: boolean
+    other: boolean
+    item: CatalogItemView
+}
 
-defineProps<{
+const props = defineProps<{
     tab: 'user' | 'setup' | 'item'
     userReports: UserReport[]
     setupReports: SetupReport[]
@@ -15,10 +43,7 @@ defineProps<{
     setupActions: (report: SetupReport) => DropdownMenuItem[][]
     itemActions: (report: ItemReport) => DropdownMenuItem[][]
 }>()
-
-const emit = defineEmits<{
-    resolve: [id: number, isResolved: boolean]
-}>()
+const emit = defineEmits<{ resolve: [id: number, isResolved: boolean] }>()
 
 const reasonLabels = {
     user: {
@@ -42,8 +67,39 @@ const reasonLabels = {
     },
 } as const
 
-const getReasonLabels = (report: object, map: Record<string, string>): string[] =>
-    Object.entries(map).flatMap(([key, label]) => (Reflect.get(report, key) ? [label] : []))
+const reasonsFor = (report: object, map: Record<string, string>) =>
+    Object.entries(map).flatMap(([k, l]) => (Reflect.get(report, k) ? [l] : []))
+
+const cards = computed(() => {
+    const empty = {
+        user: null as UserReport['reportee'] | null,
+        setup: null as SetupReport['setup'] | null,
+        item: null as CatalogItemView | null,
+    }
+    if (props.tab === 'user')
+        return props.userReports.map((r) => ({
+            ...empty,
+            report: r,
+            actions: props.userActions(r),
+            labels: reasonsFor(r, reasonLabels.user),
+            user: r.reportee,
+        }))
+    if (props.tab === 'setup')
+        return props.setupReports.map((r) => ({
+            ...empty,
+            report: r,
+            actions: props.setupActions(r),
+            labels: reasonsFor(r, reasonLabels.setup),
+            setup: r.setup,
+        }))
+    return props.itemReports.map((r) => ({
+        ...empty,
+        report: r,
+        actions: props.itemActions(r),
+        labels: reasonsFor(r, reasonLabels.item),
+        item: r.item,
+    }))
+})
 
 const itemCategory = useItemCategory()
 const setupPath = useSetupPath()
@@ -51,167 +107,122 @@ const setupPath = useSetupPath()
 
 <template>
     <UPageList class="gap-4">
-        <template v-if="tab === 'user'">
-            <UCard v-for="report in userReports" :key="report.id">
-                <template #header>
-                    <AdminReportHeader
-                        :id="report.id"
-                        :is-resolved="report.isResolved"
-                        :created-at="report.createdAt"
-                        :reporter="report.reporter"
-                        :actions="userActions(report)"
-                        @resolve="(id, isResolved) => emit('resolve', id, isResolved)"
-                    />
-                </template>
+        <UCard v-for="c in cards" :key="c.report.id">
+            <template #header>
+                <AdminReportHeader
+                    :id="c.report.id"
+                    :is-resolved="c.report.isResolved"
+                    :created-at="c.report.createdAt"
+                    :reporter="c.report.reporter"
+                    :actions="c.actions"
+                    @resolve="(id, isResolved) => emit('resolve', id, isResolved)"
+                />
+            </template>
 
-                <div class="grid w-full grid-cols-1 items-start gap-4 sm:grid-cols-2">
-                    <UPageCard
-                        :to="`/@${report.reportee.username}`"
-                        target="_blank"
-                        :ui="{ container: 'p-2 sm:p-2' }"
+            <div class="grid w-full grid-cols-1 items-start gap-4 sm:grid-cols-2">
+                <UPageCard
+                    v-if="c.user"
+                    :to="`/@${c.user.username}`"
+                    target="_blank"
+                    :ui="{ container: 'p-2 sm:p-2' }"
+                >
+                    <UUser
+                        :name="c.user.name"
+                        :description="`@${c.user.username}`"
+                        :avatar="{
+                            src: c.user.image || undefined,
+                            alt: c.user.name,
+                            icon: 'mingcute:user-3-fill',
+                        }"
                     >
-                        <UUser
-                            :name="report.reportee.name"
-                            :description="`@${report.reportee.username}`"
-                            :avatar="{
-                                src: report.reportee.image || undefined,
-                                alt: report.reportee.name,
-                                icon: 'mingcute:user-3-fill',
-                            }"
-                        >
-                            <template #trailing>
-                                <UBadge
-                                    v-if="report.reportee.banned"
-                                    :label="$t('admin.reports.user.banned')"
-                                    color="error"
-                                    variant="subtle"
-                                />
-                            </template>
-                        </UUser>
-                    </UPageCard>
-
-                    <AdminReportReasons
-                        :labels="getReasonLabels(report, reasonLabels.user)"
-                        :comment="report.comment"
-                    />
-                </div>
-            </UCard>
-        </template>
-
-        <template v-else-if="tab === 'setup'">
-            <UCard v-for="report in setupReports" :key="report.id">
-                <template #header>
-                    <AdminReportHeader
-                        :id="report.id"
-                        :is-resolved="report.isResolved"
-                        :created-at="report.createdAt"
-                        :reporter="report.reporter"
-                        :actions="setupActions(report)"
-                        @resolve="(id, isResolved) => emit('resolve', id, isResolved)"
-                    />
-                </template>
-
-                <div class="grid w-full grid-cols-1 items-start gap-4 sm:grid-cols-2">
-                    <UPageCard
-                        :to="setupPath(report.setup.id)"
-                        target="_blank"
-                        :ui="{ container: 'p-2 sm:p-2' }"
-                    >
-                        <div class="flex items-center gap-3">
-                            <NuxtImg
-                                v-if="report.setup.images?.length"
-                                :src="report.setup.images[0]?.url"
-                                class="aspect-square size-16 shrink-0 rounded-lg object-cover"
+                        <template #trailing>
+                            <UBadge
+                                v-if="c.user.banned"
+                                :label="$t('admin.reports.user.banned')"
+                                color="error"
+                                variant="subtle"
                             />
+                        </template>
+                    </UUser>
+                </UPageCard>
 
-                            <div class="flex min-w-0 flex-col gap-1">
-                                <p class="text-sm leading-tight font-medium">
-                                    {{ report.setup.name }}
-                                </p>
+                <UPageCard
+                    v-else-if="c.setup"
+                    :to="setupPath(c.setup.id)"
+                    target="_blank"
+                    :ui="{ container: 'p-2 sm:p-2' }"
+                >
+                    <div class="flex items-center gap-3">
+                        <NuxtImg
+                            v-if="c.setup.images?.length"
+                            :src="c.setup.images[0]?.url"
+                            :width="64"
+                            :height="64"
+                            format="avif"
+                            alt=""
+                            loading="lazy"
+                            class="aspect-square size-16 shrink-0 rounded-lg object-cover"
+                        />
+                        <div class="flex min-w-0 flex-col gap-1">
+                            <p class="text-sm leading-tight font-medium">{{ c.setup.name }}</p>
+                            <UBadge
+                                v-if="c.setup.hidAt"
+                                :label="$t('admin.reports.setup.hidden')"
+                                color="warning"
+                                variant="subtle"
+                                class="w-fit"
+                            />
+                        </div>
+                    </div>
+                </UPageCard>
+
+                <UPageCard
+                    v-else-if="c.item"
+                    :to="c.item.primarySource?.canonicalUrl"
+                    target="_blank"
+                    :ui="{ container: 'p-2 sm:p-2' }"
+                >
+                    <div class="flex items-center gap-1">
+                        <NuxtImg
+                            v-if="c.item.image"
+                            :src="c.item.image"
+                            :width="64"
+                            :height="64"
+                            format="avif"
+                            alt=""
+                            loading="lazy"
+                            class="aspect-square size-16 shrink-0 rounded-lg object-cover"
+                        />
+                        <div class="flex min-w-0 flex-col gap-1 px-2">
+                            <p class="text-sm leading-tight font-medium break-words">
+                                {{ c.item.displayNameOverride || c.item.name }}
+                            </p>
+                            <p class="text-dimmed line-clamp-1 text-[10px] leading-tight break-all">
+                                {{ c.item.name }}
+                            </p>
+                            <div class="flex flex-wrap items-center gap-1">
                                 <UBadge
-                                    v-if="report.setup.hidAt"
-                                    :label="$t('admin.reports.setup.hidden')"
-                                    color="warning"
-                                    variant="subtle"
-                                    class="w-fit"
+                                    :label="c.item.primarySource?.providerKey"
+                                    variant="outline"
+                                    size="sm"
+                                    class="rounded-full px-2.5"
+                                />
+                                <UBadge
+                                    :label="
+                                        itemCategory[c.item.category as keyof typeof itemCategory]
+                                            .label
+                                    "
+                                    variant="outline"
+                                    size="sm"
+                                    class="rounded-full px-2.5"
                                 />
                             </div>
                         </div>
-                    </UPageCard>
+                    </div>
+                </UPageCard>
 
-                    <AdminReportReasons
-                        :labels="getReasonLabels(report, reasonLabels.setup)"
-                        :comment="report.comment"
-                    />
-                </div>
-            </UCard>
-        </template>
-
-        <template v-else>
-            <UCard v-for="report in itemReports" :key="report.id">
-                <template #header>
-                    <AdminReportHeader
-                        :id="report.id"
-                        :is-resolved="report.isResolved"
-                        :created-at="report.createdAt"
-                        :reporter="report.reporter"
-                        :actions="itemActions(report)"
-                        @resolve="(id, isResolved) => emit('resolve', id, isResolved)"
-                    />
-                </template>
-
-                <div class="grid w-full grid-cols-1 items-start gap-4 sm:grid-cols-2">
-                    <UPageCard
-                        :to="report.item.primarySource?.canonicalUrl"
-                        target="_blank"
-                        :ui="{ container: 'p-2 sm:p-2' }"
-                    >
-                        <div class="flex items-center gap-1">
-                            <NuxtImg
-                                v-if="report.item.image"
-                                :src="report.item.image"
-                                class="aspect-square size-16 shrink-0 rounded-lg object-cover"
-                            />
-
-                            <div class="flex min-w-0 flex-col gap-1 px-2">
-                                <p class="text-sm leading-tight font-medium break-words">
-                                    {{ report.item.displayNameOverride || report.item.name }}
-                                </p>
-
-                                <p
-                                    class="text-dimmed line-clamp-1 text-[10px] leading-tight break-all"
-                                >
-                                    {{ report.item.name }}
-                                </p>
-
-                                <div class="flex flex-wrap items-center gap-1">
-                                    <UBadge
-                                        :label="report.item.primarySource?.providerKey"
-                                        variant="outline"
-                                        size="sm"
-                                        class="rounded-full px-2.5"
-                                    />
-                                    <UBadge
-                                        :label="
-                                            itemCategory[
-                                                report.item.category as keyof typeof itemCategory
-                                            ].label
-                                        "
-                                        variant="outline"
-                                        size="sm"
-                                        class="rounded-full px-2.5"
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </UPageCard>
-
-                    <AdminReportReasons
-                        :labels="getReasonLabels(report, reasonLabels.item)"
-                        :comment="report.comment"
-                    />
-                </div>
-            </UCard>
-        </template>
+                <AdminReportReasons :labels="c.labels" :comment="c.report.comment" />
+            </div>
+        </UCard>
     </UPageList>
 </template>

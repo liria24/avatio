@@ -1,42 +1,29 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-interface StorageObject {
-    key: string
-    lastModified: number
-}
-
-interface CleanupDbRows {
+type StorageObject = { key: string; lastModified: number }
+type CleanupDbRows = {
     setupImages?: { objectKey: string }[]
     setupDraftImages?: { objectKey: string }[]
     users?: { image: string | null }[]
 }
+type RuntimeGlobal = typeof globalThis & { __env__?: Partial<Record<string, string>> }
 
-type RuntimeGlobal = typeof globalThis & {
-    __env__?: Partial<Record<string, string>>
-}
-
-const publicBaseUrl = 'https://cdn.example.com'
-const discordEndpoint = 'https://discord.example.com'
-const oldDate = Date.parse('2026-06-05T00:00:00.000Z')
-const recentDate = Date.parse('2026-06-07T10:00:00.000Z')
+const [publicBaseUrl, discordEndpoint] = ['https://cdn.example.com', 'https://discord.example.com']
+const [oldDate, recentDate] = [
+    Date.parse('2026-06-05T00:00:00.000Z'),
+    Date.parse('2026-06-07T10:00:00.000Z'),
+]
+const obj = (key: string, lastModified = oldDate): StorageObject => ({ key, lastModified })
 const runtimeGlobal = globalThis as RuntimeGlobal
-
-const log = {
-    error: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-}
-
-const storage = {
-    copy: vi.fn(),
-    delete: vi.fn(),
-    listAll: vi.fn(),
-    url: vi.fn(),
-}
-
+const log = { error: vi.fn(), info: vi.fn(), warn: vi.fn() }
+const storage = { copy: vi.fn(), delete: vi.fn(), listAll: vi.fn(), url: vi.fn() }
 const discordFetch = vi.fn()
-
-const makeAsyncIterable = (items: StorageObject[]) =>
+const defaultUrl = async (key: string) => {
+    const base = runtimeGlobal.__env__?.R2_PUBLIC_BASE_URL ?? process.env.R2_PUBLIC_BASE_URL
+    if (!base) throw new Error('Storage URL is unavailable')
+    return `${base.replace(/\/+$/, '')}/${key}`
+}
+const asyncIter = (items: StorageObject[]) =>
     (async function* () {
         for (const item of items) yield item
     })()
@@ -50,277 +37,193 @@ const arrange = ({
     setupObjects?: StorageObject[]
     avatarObjects?: StorageObject[]
 }) => {
-    vi.stubGlobal('logger', () => log)
-    vi.stubGlobal('$fetch', discordFetch)
-    vi.stubGlobal(
-        'getRuntimeEnvString',
-        (name: string) => runtimeGlobal.__env__?.[name] ?? process.env[name],
-    )
-    vi.stubGlobal('useRuntimeConfig', () => ({ cloudflare: {} }))
-    vi.stubGlobal('useServerFiles', () => storage)
-    vi.stubGlobal('useDB', () => ({
-        delete: vi.fn(() => ({
-            where: vi.fn().mockResolvedValue(undefined),
-        })),
-        query: {
-            setupImages: {
-                findMany: vi.fn().mockResolvedValue(rows.setupImages ?? []),
+    discordFetch.mockResolvedValue({ ok: true, status: 200 })
+    for (const [k, v] of Object.entries({
+        logger: () => log,
+        fetch: discordFetch,
+        getRuntimeEnvString: (name: string) => runtimeGlobal.__env__?.[name] ?? process.env[name],
+        useRuntimeConfig: () => ({ cloudflare: {} }),
+        useServerFiles: () => storage,
+        useDB: () => ({
+            delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
+            query: {
+                setupImages: { findMany: vi.fn().mockResolvedValue(rows.setupImages ?? []) },
+                setupDraftImages: {
+                    findMany: vi.fn().mockResolvedValue(rows.setupDraftImages ?? []),
+                },
+                users: { findMany: vi.fn().mockResolvedValue(rows.users ?? []) },
             },
-            setupDraftImages: {
-                findMany: vi.fn().mockResolvedValue(rows.setupDraftImages ?? []),
-            },
-            users: {
-                findMany: vi.fn().mockResolvedValue(rows.users ?? []),
-            },
-        },
+        }),
     }))
-
-    storage.listAll.mockImplementation(({ prefix }: { prefix: string }) => {
-        if (prefix === 'setup/') return makeAsyncIterable(setupObjects)
-        if (prefix === 'avatar/') return makeAsyncIterable(avatarObjects)
-        return makeAsyncIterable([])
-    })
+        vi.stubGlobal(k, v)
+    storage.listAll.mockImplementation(({ prefix }: { prefix: string }) =>
+        asyncIter(prefix === 'setup/' ? setupObjects : prefix === 'avatar/' ? avatarObjects : []),
+    )
 }
-
-const runCleanupJob = async (dryRun = false) => {
-    const module = await import('../../../layers/admin/server/utils/jobs/cleanup')
-    return await module.runCleanupJob({ dryRun })
-}
+const runCleanupJob = async (dryRun = false) =>
+    (await import('../../../layers/admin/server/utils/jobs/cleanup')).runCleanupJob({ dryRun })
 
 describe('runCleanupJob', () => {
     beforeEach(() => {
-        vi.useFakeTimers()
-        vi.setSystemTime(new Date('2026-06-07T12:00:00.000Z'))
-        process.env.R2_PUBLIC_BASE_URL = publicBaseUrl
-        process.env.STAGE = 'production'
-        runtimeGlobal.__env__ = { STAGE: 'production' }
-        process.env.LIRIA_DISCORD_ENDPOINT = `${discordEndpoint}/`
-        process.env.LIRIA_DISCORD_ACCESS_TOKEN = 'test-token'
-        discordFetch.mockReset()
-        discordFetch.mockResolvedValue(undefined)
-        storage.copy.mockReset()
-        storage.delete.mockReset()
-        storage.listAll.mockReset()
-        storage.url.mockReset()
-        storage.url.mockImplementation(async (key: string) => {
-            const base = runtimeGlobal.__env__?.R2_PUBLIC_BASE_URL ?? process.env.R2_PUBLIC_BASE_URL
-            if (!base) throw new Error('Storage URL is unavailable')
-            return `${base.replace(/\/+$/, '')}/${key}`
+        vi.useFakeTimers().setSystemTime(new Date('2026-06-07T12:00:00.000Z'))
+        Object.assign(process.env, {
+            R2_PUBLIC_BASE_URL: publicBaseUrl,
+            STAGE: 'production',
+            LIRIA_DISCORD_ENDPOINT: `${discordEndpoint}/`,
+            LIRIA_DISCORD_ACCESS_TOKEN: 'test-token',
         })
-        log.error.mockReset()
-        log.info.mockReset()
-        log.warn.mockReset()
+        runtimeGlobal.__env__ = { STAGE: 'production' }
+        discordFetch.mockReset().mockResolvedValue(undefined)
+        for (const fn of [
+            storage.copy,
+            storage.delete,
+            storage.listAll,
+            log.error,
+            log.info,
+            log.warn,
+        ])
+            fn.mockReset()
+        storage.url.mockReset().mockImplementation(defaultUrl)
     })
-
     afterEach(() => {
         vi.useRealTimers()
         vi.resetModules()
         vi.unstubAllGlobals()
-        delete process.env.R2_PUBLIC_BASE_URL
-        delete process.env.STAGE
-        delete process.env.LIRIA_DISCORD_ENDPOINT
-        delete process.env.LIRIA_DISCORD_ACCESS_TOKEN
+        for (const k of [
+            'R2_PUBLIC_BASE_URL',
+            'STAGE',
+            'LIRIA_DISCORD_ENDPOINT',
+            'LIRIA_DISCORD_ACCESS_TOKEN',
+        ] as const)
+            Reflect.deleteProperty(process.env, k)
         delete runtimeGlobal.__env__
     })
 
-    it('rejects destructive development Worker cleanup before reading or writing storage', async () => {
-        arrange({ setupObjects: [{ key: 'setup/old-orphan.jpg', lastModified: oldDate }] })
+    it('allows only dry-run and blocks destructive cleanup in development stage', async () => {
+        arrange({ setupObjects: [obj('setup/old-orphan.jpg')] })
         runtimeGlobal.__env__ = { STAGE: 'development' }
         await expect(runCleanupJob()).rejects.toMatchObject({ statusCode: 403 })
         expect(storage.listAll).not.toHaveBeenCalled()
-        expect(storage.copy).not.toHaveBeenCalled()
-        expect(storage.delete).not.toHaveBeenCalled()
-    })
-
-    it('allows only dry-run cleanup for the persistent development Worker', async () => {
-        arrange({ setupObjects: [{ key: 'setup/old-orphan.jpg', lastModified: oldDate }] })
-        runtimeGlobal.__env__ = { STAGE: 'development' }
         expect((await runCleanupJob(true)).success).toBe(true)
-        expect(storage.delete).not.toHaveBeenCalled()
         await expect(runCleanupJob()).rejects.toMatchObject({ statusCode: 403 })
         expect(storage.copy).not.toHaveBeenCalled()
         expect(storage.delete).not.toHaveBeenCalled()
     })
-    it('keeps referenced setup and avatar images and skips recent orphan images', async () => {
-        arrange({
-            rows: {
-                setupImages: [{ objectKey: 'setup/used.jpg' }],
-                setupDraftImages: [{ objectKey: 'setup/draft-used.jpg' }],
-                users: [{ image: `${publicBaseUrl}/avatar/used.jpg` }],
+
+    it.each([
+        [
+            'keeps referenced setup/avatar images and skips recent orphans',
+            {
+                rows: {
+                    setupImages: [{ objectKey: 'setup/used.jpg' }],
+                    setupDraftImages: [{ objectKey: 'setup/draft-used.jpg' }],
+                    users: [{ image: `${publicBaseUrl}/avatar/used.jpg` }],
+                },
+                setupObjects: [
+                    obj('setup/used.jpg'),
+                    obj('setup/draft-used.jpg'),
+                    obj('setup/recent-orphan.jpg', recentDate),
+                    obj('setup/old-orphan.jpg'),
+                ],
+                avatarObjects: [obj('avatar/used.jpg'), obj('avatar/old-orphan.jpg')],
             },
-            setupObjects: [
-                { key: 'setup/used.jpg', lastModified: oldDate },
-                { key: 'setup/draft-used.jpg', lastModified: oldDate },
-                { key: 'setup/recent-orphan.jpg', lastModified: recentDate },
-                { key: 'setup/old-orphan.jpg', lastModified: oldDate },
-            ],
-            avatarObjects: [
-                { key: 'avatar/used.jpg', lastModified: oldDate },
-                { key: 'avatar/old-orphan.jpg', lastModified: oldDate },
-            ],
+            ['setup/old-orphan.jpg', 'avatar/old-orphan.jpg'],
+        ],
+        [
+            'treats old storage objects as candidates when DB rows are empty',
+            { setupObjects: [obj('setup/orphan.jpg')], avatarObjects: [obj('avatar/orphan.jpg')] },
+            ['setup/orphan.jpg', 'avatar/orphan.jpg'],
+        ],
+        [
+            'ignores external profile URLs when deriving used R2 keys',
+            {
+                rows: {
+                    users: [
+                        { image: 'https://pbs.twimg.com/profile_images/avatar/old-orphan.jpg' },
+                    ],
+                },
+                avatarObjects: [obj('avatar/old-orphan.jpg')],
+            },
+            ['avatar/old-orphan.jpg'],
+        ],
+    ])('dry-run %s', async (_, cfg, expected) => {
+        arrange(cfg)
+        expect((await runCleanupJob(true)).data).toMatchObject({
+            candidates: expected,
+            wouldDelete: expected,
+            totalWouldProcess: expected.length,
         })
-
-        const result = await runCleanupJob(true)
-
-        expect(result.data).toMatchObject({
-            candidates: ['setup/old-orphan.jpg', 'avatar/old-orphan.jpg'],
-            wouldDelete: ['setup/old-orphan.jpg', 'avatar/old-orphan.jpg'],
-            totalWouldProcess: 2,
-        })
-        expect(storage.copy).not.toHaveBeenCalled()
-        expect(storage.delete).not.toHaveBeenCalled()
-        expect(discordFetch).not.toHaveBeenCalled()
+        for (const fn of [storage.copy, storage.delete, discordFetch])
+            expect(fn).not.toHaveBeenCalled()
     })
 
-    it('treats old storage objects as cleanup candidates when DB rows are empty', async () => {
+    it('resolves local/runtime storage URLs and skips when storage URL is unavailable', async () => {
+        const localBase = 'http://localhost:3000/api/_local/files'
+        storage.url.mockImplementation(async (k: string) => `${localBase}/${k}`)
         arrange({
-            setupObjects: [{ key: 'setup/orphan.jpg', lastModified: oldDate }],
-            avatarObjects: [{ key: 'avatar/orphan.jpg', lastModified: oldDate }],
+            rows: { users: [{ image: `${localBase}/avatar/local-used.jpg` }] },
+            avatarObjects: [obj('avatar/local-used.jpg'), obj('avatar/local-orphan.jpg')],
         })
-
-        const result = await runCleanupJob(true)
-
-        expect(result.data).toMatchObject({
-            candidates: ['setup/orphan.jpg', 'avatar/orphan.jpg'],
-            totalWouldProcess: 2,
-        })
-    })
-
-    it('keeps referenced local avatars using the active storage URL instead of the R2 origin', async () => {
-        const localBaseUrl = 'http://localhost:3000/api/_local/files'
-        const image = `${localBaseUrl}/avatar/local-used.jpg`
-        storage.url.mockImplementation(async (key: string) => `${localBaseUrl}/${key}`)
-        arrange({
-            rows: { users: [{ image }] },
-            avatarObjects: [
-                { key: 'avatar/local-used.jpg', lastModified: oldDate },
-                { key: 'avatar/local-orphan.jpg', lastModified: oldDate },
-            ],
-        })
-
-        const result = await runCleanupJob(true)
-
-        expect(result.data).toMatchObject({
+        expect((await runCleanupJob(true)).data).toMatchObject({
             candidates: ['avatar/local-orphan.jpg'],
             totalWouldProcess: 1,
         })
-        expect(storage.copy).not.toHaveBeenCalled()
-        expect(storage.delete).not.toHaveBeenCalled()
-    })
 
-    it('ignores external profile URLs when deriving used R2 keys', async () => {
-        arrange({
-            rows: {
-                users: [{ image: 'https://pbs.twimg.com/profile_images/avatar/old-orphan.jpg' }],
-            },
-            avatarObjects: [{ key: 'avatar/old-orphan.jpg', lastModified: oldDate }],
-        })
-
-        const result = await runCleanupJob(true)
-
-        expect(result.data).toMatchObject({
-            candidates: ['avatar/old-orphan.jpg'],
-            totalWouldProcess: 1,
-        })
-    })
-
-    it('uses R2 public base URL from runtime env when process env is unavailable', async () => {
         delete process.env.R2_PUBLIC_BASE_URL
+        storage.url.mockImplementation(defaultUrl)
         runtimeGlobal.__env__ = { STAGE: 'production', R2_PUBLIC_BASE_URL: `${publicBaseUrl}/` }
         arrange({
-            rows: {
-                setupImages: [{ objectKey: 'setup/used.jpg' }],
-            },
-            setupObjects: [{ key: 'setup/used.jpg', lastModified: oldDate }],
+            rows: { setupImages: [{ objectKey: 'setup/used.jpg' }] },
+            setupObjects: [obj('setup/used.jpg')],
         })
-
-        const result = await runCleanupJob(true)
-
-        expect(result.data).toMatchObject({
+        expect((await runCleanupJob(true)).data).toMatchObject({
             candidates: [],
             totalWouldProcess: 0,
         })
-    })
 
-    it('skips cleanup when the active storage URL is unavailable', async () => {
-        delete process.env.R2_PUBLIC_BASE_URL
-        arrange({
-            rows: {
-                setupImages: [{ objectKey: 'setup/used.jpg' }],
-            },
-            setupObjects: [{ key: 'setup/used.jpg', lastModified: oldDate }],
-        })
-
-        const result = await runCleanupJob(true)
-
-        expect(result).toMatchObject({
+        runtimeGlobal.__env__ = { STAGE: 'production' }
+        storage.listAll.mockClear()
+        expect(await runCleanupJob(true)).toMatchObject({
             success: false,
             dryRun: true,
             message: 'Storage public base URL is unavailable. Cleanup skipped.',
-            data: {
-                candidates: [],
-                wouldDelete: [],
-                totalWouldProcess: 0,
-            },
+            data: { candidates: [], wouldDelete: [], totalWouldProcess: 0 },
         })
         expect(storage.listAll).not.toHaveBeenCalled()
     })
 
-    it('deletes only images that were backed up successfully', async () => {
-        arrange({
-            setupObjects: [
-                { key: 'setup/backed-up.jpg', lastModified: oldDate },
-                { key: 'setup/backup-failed.jpg', lastModified: oldDate },
-            ],
-        })
-        storage.copy.mockImplementation((key: string) => {
-            if (key === 'setup/backup-failed.jpg') throw new Error('copy failed')
-            return Promise.resolve()
-        })
+    it('deletes only backed-up images, notifies Discord, and reports partial delete failures', async () => {
+        arrange({ setupObjects: [obj('setup/backed-up.jpg'), obj('setup/backup-failed.jpg')] })
+        storage.copy.mockImplementation((key: string) =>
+            key === 'setup/backup-failed.jpg'
+                ? Promise.reject(new Error('copy failed'))
+                : Promise.resolve(),
+        )
         storage.delete.mockResolvedValue({ results: ['setup/backed-up.jpg'] })
-
-        const result = await runCleanupJob()
-
+        const first = await runCleanupJob()
         expect(storage.delete).toHaveBeenCalledWith(['setup/backed-up.jpg'], expect.any(Object))
-        expect(result.data).toMatchObject({
+        expect(first.data).toMatchObject({
             candidates: ['setup/backed-up.jpg', 'setup/backup-failed.jpg'],
             backedUp: ['setup/backed-up.jpg'],
             backupFailed: ['setup/backup-failed.jpg'],
             skippedBecauseBackupFailed: ['setup/backup-failed.jpg'],
             successfulDeletes: ['setup/backed-up.jpg'],
             totalProcessed: 2,
+            backupFailures: [{ key: 'setup/backup-failed.jpg', error: 'copy failed' }],
         })
-        expect(result.data.backupFailures).toEqual([
-            { key: 'setup/backup-failed.jpg', error: 'copy failed' },
-        ])
-        expect(discordFetch).toHaveBeenCalledWith('/admin/message', {
-            baseURL: discordEndpoint,
+        expect(discordFetch).toHaveBeenCalledWith(`${discordEndpoint}/admin/message`, {
             method: 'POST',
-            headers: { Authorization: 'Bearer test-token' },
-            body: expect.objectContaining({
-                embeds: expect.arrayContaining([
-                    expect.objectContaining({ title: 'Avatio Data Cleanup [production]' }),
-                ]),
-            }),
+            headers: { Authorization: 'Bearer test-token', 'content-type': 'application/json' },
+            body: expect.stringContaining('Avatio Data Cleanup [production]'),
         })
-    })
 
-    it('reports delete partial failures', async () => {
-        arrange({
-            setupObjects: [
-                { key: 'setup/deleted.jpg', lastModified: oldDate },
-                { key: 'setup/delete-failed.jpg', lastModified: oldDate },
-            ],
-        })
+        arrange({ setupObjects: [obj('setup/deleted.jpg'), obj('setup/delete-failed.jpg')] })
         storage.copy.mockResolvedValue(undefined)
         storage.delete.mockResolvedValue({
             results: ['setup/deleted.jpg'],
             errors: [{ key: 'setup/delete-failed.jpg', error: new Error('delete failed') }],
         })
-
-        const result = await runCleanupJob()
-
-        expect(result.data).toMatchObject({
+        expect((await runCleanupJob()).data).toMatchObject({
             successfulDeletes: ['setup/deleted.jpg'],
             failedDeletes: [{ key: 'setup/delete-failed.jpg', error: 'delete failed' }],
             totalProcessed: 2,

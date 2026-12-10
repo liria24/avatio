@@ -1,5 +1,5 @@
 import { legalDocuments, legalVersionSchema, type LegalDocumentMetadata } from '@avatio/core/legal'
-import { comarkContent, type CacheOptions, type Source, type ContentOptions } from 'comark-content'
+import { comarkContent, type CacheOptions, type ContentOptions, type Source } from 'comark-content'
 import toc, { type Toc } from 'comark/plugins/toc'
 import { z } from 'zod'
 
@@ -54,7 +54,7 @@ export const createAvatioContentService = (options: AvatioContentOptions) => {
                 const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw))
                 revisions.set(key, {
                     ...(await options.sourceMetadata(key)),
-                    sourceRevision: `sha256:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`,
+                    sourceRevision: `sha256:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')}`,
                 })
                 return raw
             },
@@ -75,8 +75,6 @@ export const createAvatioContentService = (options: AvatioContentOptions) => {
             file.meta.provenance = source
             return
         }
-        // When comark-content parses from a cached __raw__ body across requests,
-        // options.source.getItem is bypassed; reuse manifest provenance matching the git blob hash.
         const indexed = content.stat(file.path)
         if (!indexed || !file.meta.hash || indexed.meta.hash !== file.meta.hash) return
         const indexedProvenance = provenanceSchema.safeParse(indexed.meta.provenance)
@@ -115,9 +113,9 @@ export const createAvatioContentService = (options: AvatioContentOptions) => {
                 }
             } else if (!fileProvenance.success) {
                 const indexedProvenance = provenanceSchema.safeParse(metadata.meta.provenance)
-                if (indexedProvenance.success) {
+                if (indexedProvenance.success)
                     file = { ...file, meta: { ...file.meta, provenance: indexedProvenance.data } }
-                } else {
+                else {
                     file = await content.get(metadata.path, { fresh: true })
                     if (!file) return null
                 }
@@ -135,11 +133,13 @@ export const createAvatioContentService = (options: AvatioContentOptions) => {
                 source: provenanceSchema.parse(file.meta.provenance),
             }
         },
-        async getLegalDocuments(locale: string): Promise<LegalDocumentMetadata[]> {
+        getLegalDocuments(locale: string): Promise<LegalDocumentMetadata[]> {
             return Promise.all(
                 legalDocuments.map(async (document) => {
-                    const metadata = await resolveMetadata(document, locale)
-                    const canonical = await resolveMetadata(document, options.fallbackLocale)
+                    const [metadata, canonical] = await Promise.all([
+                        resolveMetadata(document, locale),
+                        resolveMetadata(document, options.fallbackLocale),
+                    ])
                     if (!metadata || !canonical)
                         throw new Error(`Legal document unavailable: ${document}`)
                     const version = legalVersionSchema.parse(metadata.data)

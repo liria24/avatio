@@ -1,15 +1,13 @@
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 
-import type { ModuleOptions as OgImageModuleOptions } from '@liria24/og-image/nuxt'
 import { useNuxt } from '@nuxt/kit'
-import type { NitroConfig } from 'nitropack/types'
+import type { NitroConfig } from 'nitro/types'
 import { defineOrganization } from 'nuxt-schema-org/schema'
 import type { RouteRuleConfig } from 'nuxt/schema'
 import { withLeadingSlash } from 'ufo'
 
 import { getBuildEnvironment } from './config/build.ts'
 import { getNitroCloudflareConfig } from './config/cloudflare.ts'
-import { getLocalD1Paths } from './config/localD1.ts'
 import { getLocalAuthSecret } from './config/localDevelopment.ts'
 import {
     defaultI18nLocale,
@@ -23,82 +21,54 @@ const {
     publicUrl,
     twitterAuthEnabled,
     emailPasswordAuthEnabled,
+    imageBaseUrl,
 } = buildEnvironment
-const r2PublicBaseUrl = buildEnvironment.imageBaseUrl
-const imageDomain = r2PublicBaseUrl ? new URL(r2PublicBaseUrl).hostname : undefined
+const imageDomain = imageBaseUrl ? new URL(imageBaseUrl).hostname : undefined
 const title = 'Avatio'
 const description = 'アバター改変レシピの共有プラットフォーム'
-const insightConfigPath = fileURLToPath(new URL('./app/server/insight.config.ts', import.meta.url))
 const betterAuthRuntimePath = fileURLToPath(
     new URL('./server/shims/better-auth-minimal.ts', import.meta.url),
 )
 
 const normalizeRuntimeConfigForVitest = () => {
     if (!process.env.VITEST) return
-
     const nuxt = useNuxt()
     nuxt.options.runtimeConfig = JSON.parse(JSON.stringify(nuxt.options.runtimeConfig))
 }
 
-const baseRouteRules: { [path: string]: RouteRuleConfig } = {
-    '/admin/**': {
-        appLayout: 'dashboard',
-        auth: {
-            user: {
-                role: 'admin',
-            },
-        },
-    },
-    '/on-maintenance': {
-        prerender: true,
-    },
-    '/setup': {
-        redirect: '/',
-    },
-    '/setup/edit': {
-        redirect: '/setup/compose',
-    },
-    '/bookmarks': {
-        redirect: '/?tab=bookmarked',
-    },
-    '/settings/shops': {
-        redirect: '/settings/publishers',
-    },
-    '/api/**': {
-        cors: true,
-    },
+const baseRouteRules: Record<string, RouteRuleConfig> = {
+    '/admin/**': { appLayout: 'dashboard', auth: { user: { role: 'admin' } } },
+    '/on-maintenance': { prerender: true },
+    '/setup': { redirect: '/' },
+    '/setup/edit': { redirect: '/setup/compose' },
+    '/bookmarks': { redirect: '/?tab=bookmarked' },
+    '/settings/shops': { redirect: '/settings/publishers' },
+    '/api/**': { cors: true },
 }
 
-const routeRules: { [path: string]: RouteRuleConfig } = {
+const routeRules: Record<string, RouteRuleConfig> = {
     ...baseRouteRules,
     ...Object.fromEntries(
         prefixedI18nLocales.flatMap((locale) =>
-            Object.entries(baseRouteRules).map(([path, config]) => {
-                const localizedPath = withLeadingSlash(`${locale}${path}`)
-                const localizedConfig = { ...config }
-
-                if (localizedConfig.redirect && typeof localizedConfig.redirect === 'string')
-                    localizedConfig.redirect = withLeadingSlash(
-                        `${locale}${localizedConfig.redirect}`,
-                    )
-
-                return [localizedPath, localizedConfig]
-            }),
+            Object.entries(baseRouteRules).map(([path, config]) => [
+                withLeadingSlash(`${locale}${path}`),
+                {
+                    ...config,
+                    ...(typeof config.redirect === 'string'
+                        ? { redirect: withLeadingSlash(`${locale}${config.redirect}`) }
+                        : {}),
+                },
+            ]),
         ),
     ),
 }
 
-// https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
     compatibilityDate: '2026-05-26',
-
     future: { compatibilityVersion: 5 },
-
     // The ownerWarning Vapor trial crashes in @comark/vue's VDOM-only slot transform.
     vue: { vapor: false },
-
     devtools: { timeline: { enabled: true } },
-
     devServer: { port: 3000 },
 
     hooks: {
@@ -112,10 +82,15 @@ export default defineNuxtConfig({
         'nitro:config': (config) => {
             // Better Auth populates this during modules:done. Clear it afterwards
             // so the Cloudflare secret binding remains authoritative at runtime.
-            config.runtimeConfig ??= {}
-            config.runtimeConfig.betterAuthSecret = useNuxt().options.dev
-                ? getLocalAuthSecret()
-                : ''
+            const isDev = useNuxt().options.dev
+            if (config.runtimeConfig)
+                config.runtimeConfig.betterAuthSecret = isDev ? getLocalAuthSecret() : ''
+            if (isDev) {
+                config.plugins ??= []
+                config.plugins.unshift(
+                    fileURLToPath(new URL('./server/dev/cloudflareProxy.ts', import.meta.url)),
+                )
+            }
         },
         'vite:extendConfig': normalizeRuntimeConfigForVitest,
     },
@@ -126,6 +101,7 @@ export default defineNuxtConfig({
         '@nuxtjs/better-auth',
         '@comark/vue',
         '@nuxt/ui',
+        '@ui-sdk/vue',
         '@nuxt/image',
         '@nuxt/fonts',
         '@nuxt/scripts',
@@ -133,19 +109,20 @@ export default defineNuxtConfig({
         '@nuxtjs/sitemap',
         'nuxt-link-checker',
         'nuxt-schema-org',
+        'nuxt-og-image',
         'nuxt-seo-utils',
         '@nuxt/hints',
         '@nuxtjs/device',
         '@nuxtjs/i18n',
         '@vueuse/nuxt',
-        'motion-v/nuxt',
         '@nuxt/a11y',
         '@nuxt/test-utils/module',
-        '@liria24/og-image/nuxt',
         'nuxt-files-sdk',
+        'vite-doctor/nuxt',
         ...(process.env.VITEST ? [] : ['@vite-pwa/nuxt']),
     ],
 
+    uiSdk: { prefix: 'Ui' },
     css: ['~/assets/css/main.css'],
 
     vite: {
@@ -160,8 +137,6 @@ export default defineNuxtConfig({
                 'zod',
                 '@yeger/vue-masonry-wall',
                 '@comark/vue',
-                '@formkit/drag-and-drop',
-                '@formkit/drag-and-drop/vue',
                 '@tanstack/vue-form',
                 'cn',
                 'canvas-confetti',
@@ -176,21 +151,15 @@ export default defineNuxtConfig({
 
     routeRules,
 
-    // insight-ts emits a file URL; map it for both Nitro and generated TypeScript imports.
-    alias: {
-        [pathToFileURL(insightConfigPath).href]: insightConfigPath,
-    },
-
     nitro: {
         preset: 'cloudflare_module',
-        sourceMap: false,
+        // Local dev uses Node worker + wrangler getPlatformProxy so host fs (content/, .data/mail, files-sdk) and unstorage work cleanly.
+        devServer: { runner: 'node-worker' },
+        sourcemap: false,
+        imports: { dirs: ['server/utils/**', 'layers/admin/server/utils/**'] },
         // The Cloudflare preset must retain native Node crypto for Better Auth.
         cloudflare: {
             nodeCompat: true,
-            dev: {
-                configPath: getLocalD1Paths(process.cwd()).configPath,
-                persistDir: getLocalD1Paths(process.cwd()).proxyPersistencePath,
-            },
             ...(process.env.STAGE && process.env.NODE_ENV !== 'development'
                 ? {
                       deployConfig: true,
@@ -215,28 +184,14 @@ export default defineNuxtConfig({
                 new URL('./server/shims/node-console.ts', import.meta.url),
             ),
         },
-        replace: {
-            'console.createTask': 'undefined',
-        },
-        prerender: {
-            // Only prerender routes explicitly marked in routeRules. Crawling dynamic pages
-            // would execute their API data loaders before Cloudflare bindings exist.
-            crawlLinks: false,
-        },
+        replace: { 'console.createTask': 'undefined' },
+        prerender: { crawlLinks: false },
         compressPublicAssets: true,
-        experimental: {
-            asyncContext: true,
-            tasks: true,
-            envExpansion: true,
-        },
-        unenv: {
-            external: ['node:async_hooks'],
-        },
+        experimental: { asyncContext: true, tasks: true, envExpansion: true },
     },
 
     typescript: {
         typeCheck: 'build',
-        // These config/module sources share the application's bundled package graph.
         nodeTsConfig: {
             compilerOptions: {
                 module: 'esnext',
@@ -244,60 +199,27 @@ export default defineNuxtConfig({
                 erasableSyntaxOnly: false,
             },
         },
-        tsConfig: {
-            compilerOptions: {
-                noUncheckedIndexedAccess: true,
-            },
-        },
+        tsConfig: { compilerOptions: { noUncheckedIndexedAccess: true } },
     },
 
     runtimeConfig: {
-        // Deliberately too short to be accepted by Better Auth. Cloudflare's
-        // NUXT_BETTER_AUTH_SECRET secret binding must replace it at runtime.
+        // Deliberately too short to be accepted by Better Auth; Cloudflare binding replaces it at runtime.
         betterAuthSecret: '__runtime_binding_required__',
-        cloudflare: {
-            accountId: '',
-            apiToken: '',
-            host: '',
-            siteTag: '',
-        },
-        public: {
-            siteUrl: baseUrl,
-            twitterAuthEnabled,
-            emailPasswordAuthEnabled,
-        },
+        cloudflare: { accountId: '', apiToken: '', host: '', siteTag: '' },
+        public: { siteUrl: baseUrl, twitterAuthEnabled, emailPasswordAuthEnabled },
     },
 
     appConfig: { app: { site: baseUrl } },
-
-    insight: {
-        providers: {
-            cloudflare: {
-                // Keep query types available; runtime queries require separate analytics bindings.
-                webAnalytics: true,
-            },
-        },
-    },
+    insight: { browser: false },
 
     auth: {
-        redirects: {
-            login: '/login',
-            guest: '/',
-        },
+        redirects: { login: '/login', guest: '/' },
         preserveRedirect: true,
         redirectQueryKey: 'redirect',
-        schema: {
-            usePlural: true,
-            casing: 'snake_case',
-        },
+        schema: { usePlural: true, casing: 'snake_case' },
     },
 
-    site: {
-        url: publicUrl,
-        name: title,
-        description,
-        trailingSlash: false,
-    },
+    site: { url: publicUrl, name: title, description, trailingSlash: false },
 
     app: {
         head: {
@@ -305,14 +227,13 @@ export default defineNuxtConfig({
             title,
             meta: [
                 { property: 'og:title', content: title },
-                { property: 'og:image', content: `${baseUrl}/ogp_2.png` },
                 { property: 'og:description', content: description },
                 { name: 'twitter:site', content: '@liria_24' },
                 { name: 'twitter:card', content: 'summary_large_image' },
             ],
             link: [
-                { rel: 'icon', href: `/favicon.ico`, sizes: '100x100' },
-                { rel: 'apple-touch-icon', href: `/pwa-192x192.png`, sizes: '192x192' },
+                { rel: 'icon', href: '/favicon.ico', sizes: '100x100' },
+                { rel: 'apple-touch-icon', href: '/pwa-192x192.png', sizes: '192x192' },
             ],
         },
     },
@@ -324,20 +245,14 @@ export default defineNuxtConfig({
                 provider: 'google',
                 preload: true,
                 global: true,
-                weights: [200, 300, 400, 500, 600, 700],
+                weights: [400, 500, 600, 700, 800],
             },
-            {
-                name: 'Geist Mono',
-                provider: 'google',
-                preload: true,
-                global: true,
-                weights: [200, 400, 600],
-            },
+            { name: 'Geist Mono', provider: 'google', global: true, weights: [400, 600] },
             {
                 name: 'Noto Sans JP',
                 provider: 'google',
                 global: true,
-                weights: [400, 500],
+                weights: [400, 500, 700, 800],
             },
         ],
     },
@@ -362,9 +277,7 @@ export default defineNuxtConfig({
                 icon: 'twemoji:flag-japan',
             },
         ],
-        compilation: {
-            strictMessage: false,
-        },
+        compilation: { strictMessage: false },
     },
 
     icon: {
@@ -416,22 +329,8 @@ export default defineNuxtConfig({
     },
 
     $development: {
-        runtimeConfig: {
-            public: {
-                emailPasswordAuthEnabled: true,
-            },
-        },
-        image: {
-            provider: 'ipx',
-            domains: ['localhost', '127.0.0.1'],
-        },
-        insight: {
-            providers: {
-                cloudflare: {
-                    webAnalytics: false,
-                },
-            },
-        },
+        runtimeConfig: { public: { emailPasswordAuthEnabled: true } },
+        image: { provider: 'ipx', domains: ['localhost', '127.0.0.1'] },
     },
 
     image: {
@@ -451,23 +350,19 @@ export default defineNuxtConfig({
         densities: [1],
         domains: [
             ...(imageDomain ? [imageDomain] : []),
-            'booth.pximg.net', // booth
-            's2.booth.pm', // booth
-            'github.com', // GitHub
-            'avatars.githubusercontent.com', // GitHub User Avatars
+            'booth.pximg.net',
+            's2.booth.pm',
+            'github.com',
+            'avatars.githubusercontent.com',
         ],
     },
 
     ogImage: {
-        preset: 'avatio',
-        // Nitro resolves the canonical Worker binding at runtime, keeping it out of builds.
-        secret: '{{OG_IMAGE_SECRET}}',
-        routes: {
-            revoke: {
-                requireToken: true,
-            },
+        defaults: {
+            width: 1200,
+            height: 630,
         },
-    } satisfies OgImageModuleOptions,
+    },
 
     pwa: {
         disable: import.meta.test,
@@ -492,34 +387,24 @@ export default defineNuxtConfig({
                 },
             ],
         },
-        workbox: {
+        generateSW: {
+            globStrict: false,
             runtimeCaching: [
                 {
                     urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
                     handler: 'CacheFirst',
                     options: {
                         cacheName: 'google-fonts-cache',
-                        expiration: {
-                            maxEntries: 10,
-                            maxAgeSeconds: 60 * 60 * 24 * 365, // 365 days
-                        },
-                        cacheableResponse: {
-                            statuses: [0, 200],
-                        },
+                        expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                        cacheableResponse: { statuses: [0, 200] },
                     },
                 },
             ],
         },
-        devOptions: {
-            enabled: false,
-        },
+        devOptions: { enabled: false },
     },
 
-    robots: {
-        blockNonSeoBots: true,
-        blockAiBots: true,
-    },
-
+    robots: { blockNonSeoBots: true, blockAiBots: true },
     sitemap: {
         sitemaps: true,
         exclude: ['/on-maintenance', '/admin/**'],
@@ -531,22 +416,14 @@ export default defineNuxtConfig({
         identity: defineOrganization({
             name: 'Liria',
             description: 'Creation Circle by Liry24',
-            logo: {
-                url: 'https://liria.me/avatar.png?s=460',
-                width: 460,
-                height: 460,
-            },
+            logo: { url: 'https://liria.me/avatar.png?s=460', width: 460, height: 460 },
             url: 'https://liria.me',
             email: 'hello@liria.me',
             sameAs: ['https://x.com/liria_24', 'https://github.com/liria24'],
         }),
     },
 
-    ui: {
-        experimental: {
-            componentDetection: true,
-        },
-    },
+    ui: { experimental: { componentDetection: true } },
 
     experimental: {
         typedPages: true,
@@ -566,8 +443,6 @@ export default defineNuxtConfig({
     },
 
     $production: {
-        nitro: {
-            scheduledTasks: { '0 22 * * *': ['job:report'] },
-        },
+        nitro: { scheduledTasks: { '0 22 * * *': ['job:report'] } },
     },
 })

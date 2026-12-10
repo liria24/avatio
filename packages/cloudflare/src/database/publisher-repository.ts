@@ -1,5 +1,4 @@
 import type {
-    Publisher,
     PublisherChallengeDetails,
     PublisherOwnershipDetails,
     PublisherRepository,
@@ -23,46 +22,9 @@ import {
 type Database = SQLiteAsyncDatabase<'sync' | 'async', unknown>
 type ExecuteBatch = (queries: BatchItem<'sqlite'>[]) => Promise<unknown[]>
 
-const mapPublisher = (row: typeof publishers.$inferSelect): Publisher => ({
-    id: row.id,
-    displayNameOverride: row.displayNameOverride,
-    imageOverride: row.imageOverride,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-})
-
 const mapSource = (row: typeof publisherSources.$inferSelect): PublisherSource => ({
-    id: row.id,
-    publisherId: row.publisherId,
-    providerKey: row.providerKey,
-    externalId: row.externalId,
-    canonicalUrl: row.canonicalUrl,
-    name: row.name,
-    image: row.image,
-    providerVerified: row.providerVerified,
+    ...row,
     metadata: row.metadata ?? {},
-})
-
-const mapChallenge = (
-    row: typeof publisherVerificationChallenges.$inferSelect,
-): PublisherVerificationChallenge => ({
-    id: row.id,
-    userId: row.userId,
-    publisherSourceId: row.publisherSourceId,
-    method: row.method,
-    code: row.code,
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-})
-
-const mapOwnership = (
-    row: typeof publisherSourceOwnerships.$inferSelect,
-): PublisherSourceOwnership => ({
-    id: row.id,
-    userId: row.userId,
-    publisherSourceId: row.publisherSourceId,
-    method: row.method,
-    verifiedAt: row.verifiedAt,
 })
 
 export class SQLitePublisherRepository implements PublisherRepository {
@@ -104,11 +66,9 @@ export class SQLitePublisherRepository implements PublisherRepository {
         try {
             await this.#executeBatch([
                 this.#db.insert(publishers).values({ id: publisherId }),
-                this.#db.insert(publisherSources).values({
-                    id: sourceId,
-                    publisherId,
-                    ...snapshot,
-                }),
+                this.#db
+                    .insert(publisherSources)
+                    .values({ id: sourceId, publisherId, ...snapshot }),
             ])
             return { id: sourceId, publisherId, ...snapshot }
         } catch (error) {
@@ -123,19 +83,16 @@ export class SQLitePublisherRepository implements PublisherRepository {
     }
 
     async findChallenge(id: string): Promise<PublisherChallengeDetails | null> {
-        const [challenge] = await this.#db
-            .select()
+        const [row] = await this.#db
+            .select({ challenge: publisherVerificationChallenges, source: publisherSources })
             .from(publisherVerificationChallenges)
+            .innerJoin(
+                publisherSources,
+                eq(publisherSources.id, publisherVerificationChallenges.publisherSourceId),
+            )
             .where(eq(publisherVerificationChallenges.id, id))
             .limit(1)
-        if (!challenge) return null
-
-        const [source] = await this.#db
-            .select()
-            .from(publisherSources)
-            .where(eq(publisherSources.id, challenge.publisherSourceId))
-            .limit(1)
-        return source ? { challenge: mapChallenge(challenge), source: mapSource(source) } : null
+        return row ? { challenge: row.challenge, source: mapSource(row.source) } : null
     }
 
     async deleteChallenge(id: string, userId: string): Promise<void> {
@@ -154,42 +111,42 @@ export class SQLitePublisherRepository implements PublisherRepository {
         verifiedAt: Date,
     ): Promise<PublisherSourceOwnership | null> {
         const ownershipId = crypto.randomUUID()
-        const insertOwnership = this.#db
-            .insert(publisherSourceOwnerships)
-            .select(
-                this.#db
-                    .select({
-                        id: sql<string>`${ownershipId}`.as('id'),
-                        userId: publisherVerificationChallenges.userId,
-                        publisherSourceId: publisherVerificationChallenges.publisherSourceId,
-                        method: publisherVerificationChallenges.method,
-                        verifiedAt: sql`${verifiedAt.getTime()}`.as('verified_at'),
-                    })
-                    .from(publisherVerificationChallenges)
-                    .where(
-                        and(
-                            eq(publisherVerificationChallenges.id, challenge.id),
-                            eq(publisherVerificationChallenges.userId, challenge.userId),
-                            eq(
-                                publisherVerificationChallenges.publisherSourceId,
-                                challenge.publisherSourceId,
+        const [, deleted] = await this.#executeBatch([
+            this.#db
+                .insert(publisherSourceOwnerships)
+                .select(
+                    this.#db
+                        .select({
+                            id: sql<string>`${ownershipId}`.as('id'),
+                            userId: publisherVerificationChallenges.userId,
+                            publisherSourceId: publisherVerificationChallenges.publisherSourceId,
+                            method: publisherVerificationChallenges.method,
+                            verifiedAt: sql`${verifiedAt.getTime()}`.as('verified_at'),
+                        })
+                        .from(publisherVerificationChallenges)
+                        .where(
+                            and(
+                                eq(publisherVerificationChallenges.id, challenge.id),
+                                eq(publisherVerificationChallenges.userId, challenge.userId),
+                                eq(
+                                    publisherVerificationChallenges.publisherSourceId,
+                                    challenge.publisherSourceId,
+                                ),
                             ),
                         ),
+                )
+                .onConflictDoNothing()
+                .returning(),
+            this.#db
+                .delete(publisherVerificationChallenges)
+                .where(
+                    and(
+                        eq(publisherVerificationChallenges.id, challenge.id),
+                        eq(publisherVerificationChallenges.userId, challenge.userId),
                     ),
-            )
-            .onConflictDoNothing()
-            .returning()
-        const deleteChallenge = this.#db
-            .delete(publisherVerificationChallenges)
-            .where(
-                and(
-                    eq(publisherVerificationChallenges.id, challenge.id),
-                    eq(publisherVerificationChallenges.userId, challenge.userId),
-                ),
-            )
-            .returning({ id: publisherVerificationChallenges.id })
-
-        const [, deleted] = await this.#executeBatch([insertOwnership, deleteChallenge])
+                )
+                .returning({ id: publisherVerificationChallenges.id }),
+        ])
         if (!(deleted as { id: string }[])[0]) return null
 
         await this.#db
@@ -207,7 +164,7 @@ export class SQLitePublisherRepository implements PublisherRepository {
                 ),
             )
             .limit(1)
-        return ownership ? mapOwnership(ownership) : null
+        return ownership ?? null
     }
 
     async listOwnerships(userId: string): Promise<PublisherOwnershipDetails[]> {
@@ -224,11 +181,10 @@ export class SQLitePublisherRepository implements PublisherRepository {
             )
             .innerJoin(publishers, eq(publishers.id, publisherSources.publisherId))
             .where(eq(publisherSourceOwnerships.userId, userId))
-
         return rows.map((row) => ({
-            ...mapOwnership(row.ownership),
+            ...row.ownership,
             source: mapSource(row.source),
-            publisher: mapPublisher(row.publisher),
+            publisher: row.publisher,
         }))
     }
 

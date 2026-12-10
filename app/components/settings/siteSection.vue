@@ -10,7 +10,6 @@ const { locale, localeProperties, setLocale } = useI18n()
         <h3 class="text-muted text-sm leading-none font-semibold text-nowrap">
             {{ $t('settings.general.site.title') }}
         </h3>
-
         <UCard>
             <div class="flex w-full flex-col gap-6">
                 <div class="flex w-full flex-col gap-3">
@@ -29,16 +28,12 @@ const { locale, localeProperties, setLocale } = useI18n()
                             @update:model-value="setLocale($event as 'en' | 'ja')"
                         />
                     </UPageCard>
-
                     <UCard
                         v-if="locale !== 'ja'"
                         variant="soft"
                         :ui="{ body: 'flex flex-col items-start gap-3' }"
                     >
-                        <p class="text-xs">
-                            {{ $t('settings.general.site.improveTranslation') }}
-                        </p>
-
+                        <p class="text-xs">{{ $t('settings.general.site.improveTranslation') }}</p>
                         <UButton
                             :to="`${app.repo}/blob/main/i18n/locales/${localeProperties.language}.json`"
                             target="_blank"
@@ -49,7 +44,6 @@ const { locale, localeProperties, setLocale } = useI18n()
                         />
                     </UCard>
                 </div>
-
                 <UPageCard
                     :title="$t('settings.general.site.theme')"
                     :description="$t('settings.general.site.themeDescription')"

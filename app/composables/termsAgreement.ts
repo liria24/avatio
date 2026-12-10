@@ -1,7 +1,6 @@
 import type { LegalDocument, LegalDocumentStatus, LegalStatus } from '@avatio/core/legal'
 
 type PendingLegalDocument = LegalDocumentStatus & { agreement: 'initial' | 'updated' }
-
 interface TermsAgreementState {
     owner: string
     status: LegalStatus | null
@@ -26,7 +25,7 @@ export const useTermsAgreement = () => {
 
     const refresh = async (force = true) => {
         const expectedOwner = owner.value
-        if (state.value.owner !== expectedOwner) {
+        if (state.value.owner !== expectedOwner)
             state.value = {
                 owner: expectedOwner,
                 status: null,
@@ -34,7 +33,6 @@ export const useTermsAgreement = () => {
                 pending: false,
                 sequence: state.value.sequence + 1,
             }
-        }
         if (!user.value || (state.value.pending && !force)) return
 
         const sequence = ++state.value.sequence
@@ -55,20 +53,12 @@ export const useTermsAgreement = () => {
         }
     }
 
-    if (import.meta.client)
-        watch(
-            owner,
-            () => {
-                void refresh(false)
-            },
-            { immediate: true },
-        )
+    if (import.meta.client) watch(owner, () => void refresh(false), { immediate: true })
 
     const pendingDocuments = computed(() =>
         state.value.owner === owner.value
             ? (state.value.status?.documents.filter(
-                  (document): document is PendingLegalDocument =>
-                      document.active && !document.accepted && document.agreement !== null,
+                  (d): d is PendingLegalDocument => d.active && !d.accepted && d.agreement !== null,
               ) ?? [])
             : [],
     )
@@ -82,6 +72,7 @@ export const useTermsAgreement = () => {
         })
         if (expectedOwner === owner.value) state.value.status = status
     }
+
     return {
         status: computed(() => (state.value.owner === owner.value ? state.value.status : null)),
         pending: computed(() => state.value.pending),
@@ -90,9 +81,7 @@ export const useTermsAgreement = () => {
         needsAgreement: computed(() => pendingDocuments.value.length > 0),
         modalKey: computed(() =>
             pendingDocuments.value.length
-                ? `${user.value?.id}:${pendingDocuments.value
-                      .map((document) => `${document.document}:${document.version}`)
-                      .join(',')}`
+                ? `${user.value?.id}:${pendingDocuments.value.map((d) => `${d.document}:${d.version}`).join(',')}`
                 : '',
         ),
         refresh,

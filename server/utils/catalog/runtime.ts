@@ -19,15 +19,13 @@ export const getCatalogRepository = () => {
 }
 
 export const getCatalogProviderRegistry = async () => {
-    const proxyBaseUrl = getRuntimeEnvString('BOOTH_PROXY_URL')
     const publisherRepository = getPublisherRepository()
     const resolvePublisherSource = async (
         snapshot: Parameters<typeof publisherRepository.upsertSource>[0],
     ) => (await publisherRepository.upsertSource(snapshot)).id
-
     return new CatalogProviderRegistry([
         new BoothCatalogProvider({
-            proxyBaseUrl,
+            proxyBaseUrl: getRuntimeEnvString('BOOTH_PROXY_URL'),
             categoryMap: BOOTH_CATEGORY_MAP,
             http: providerHttpClient,
             resolvePublisherSource,
@@ -39,10 +37,10 @@ export const getCatalogProviderRegistry = async () => {
 export const getCatalogSyncQueue = (): CatalogSyncQueue | null => {
     if (import.meta.dev)
         return {
-            async enqueue(message) {
+            async enqueue({ sourceId, leaseToken }) {
                 await syncCatalogSource({
-                    sourceId: message.sourceId,
-                    leaseToken: message.leaseToken,
+                    sourceId,
+                    leaseToken,
                     repository: getCatalogRepository(),
                     providers: await getCatalogProviderRegistry(),
                     cacheInvalidator: createCacheInvalidator(),
@@ -56,15 +54,13 @@ export const getCatalogSyncQueue = (): CatalogSyncQueue | null => {
 export const enqueueReferencedCatalogSources = async (catalogItemIds: readonly string[]) => {
     const queue = getCatalogSyncQueue()
     if (!queue || !catalogItemIds.length) return null
-
-    const repository = getCatalogRepository()
     const sources = await useDB()
         .select({ id: itemSources.id })
         .from(itemSources)
         .where(inArray(itemSources.itemId, [...catalogItemIds]))
     return enqueueDueCatalogSources({
-        sourceIds: sources.map((source) => source.id),
-        repository,
+        sourceIds: sources.map((s) => s.id),
+        repository: getCatalogRepository(),
         queue,
     })
 }

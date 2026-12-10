@@ -10,26 +10,11 @@ interface Args {
         webPage?: {
             datePublished?: string | Date
             dateModified?: string | Date
-            author?: {
-                username: string
-                name: string
-                description?: string
-                image?: string
-            }
-            breadcrumb?: {
-                name: string
-                item: string
-            }[]
+            author?: { username: string; name: string; description?: string; image?: string }
+            breadcrumb?: { name: string; item: string }[]
         }
-        image?:
-            | boolean
-            | {
-                  url: string
-              }
-        person?: {
-            image?: string
-            sameAs?: string[]
-        }
+        image?: boolean | { url: string }
+        person?: { image?: string; sameAs?: string[] }
     }
 }
 
@@ -46,16 +31,22 @@ export const useSeo = ({
     const route = useRoute()
     const { localeProperties } = useI18n()
     const routeBaseName = useRouteBaseName()
+    const ogImage = image
+        ? image.startsWith('/')
+            ? `${config.public.siteUrl}${image}`
+            : image
+        : undefined
 
     useSeoMeta({
-        title: title,
+        title,
         ogTitle: title,
-        titleTemplate: titleTemplate,
+        titleTemplate,
         description,
         ogDescription: description,
         twitterTitle: title,
         twitterDescription: description,
         twitterCard: twitterCard || 'summary',
+        ...(ogImage && { ogImage, twitterImage: ogImage }),
     })
     useHead({
         meta: [
@@ -67,71 +58,52 @@ export const useSeo = ({
         link: [{ rel: 'icon', href: '/favicon.ico' }],
     })
 
-    let ogImage: string | undefined = undefined
-
-    if (image) {
-        ogImage = image.startsWith('/') ? `${config.public.siteUrl}${image}` : image
-        useSeoMeta({
-            ogImage: ogImage,
-            twitterImage: ogImage,
-        })
-    }
-
-    const schemaOrgItems = []
-
-    if (schemaOrg?.webSite)
-        schemaOrgItems.push(
-            defineWebSite({
-                name: title,
-                description,
-                inLanguage: localeProperties.value.language,
-                potentialAction: defineSearchAction({
-                    target: '/search?q={search_term_string}',
+    if (!schemaOrg) return
+    const inLanguage = localeProperties.value.language
+    const wp = schemaOrg.webPage
+    useSchemaOrg(
+        [
+            schemaOrg.webSite &&
+                defineWebSite({
+                    name: title,
+                    description,
+                    inLanguage,
+                    potentialAction: defineSearchAction({
+                        target: '/search?q={search_term_string}',
+                    }),
                 }),
-            }),
-        )
-    if (schemaOrg?.webPage)
-        schemaOrgItems.push(
-            defineWebPage({
-                name: title,
-                description,
-                datePublished: schemaOrg.webPage.datePublished,
-                dateModified: schemaOrg.webPage.dateModified,
-                author: schemaOrg.webPage.author
-                    ? definePerson({
-                          url: `/@${schemaOrg.webPage.author.username}`,
-                          name: schemaOrg.webPage.author.name,
-                          description: schemaOrg.webPage.author.description,
-                          image: schemaOrg.webPage.author.image,
-                      })
-                    : undefined,
-                breadcrumb: schemaOrg.webPage.breadcrumb
-                    ? defineBreadcrumb({
-                          itemListElement: schemaOrg.webPage.breadcrumb,
-                      })
-                    : undefined,
-                primaryImageOfPage: ogImage,
-                inLanguage: localeProperties.value.language,
-            }),
-        )
-    if (schemaOrg?.image)
-        schemaOrgItems.push(
-            defineImage({
-                url: typeof schemaOrg.image === 'boolean' ? ogImage : schemaOrg.image.url,
-                description,
-            }),
-        )
-    if (schemaOrg?.person)
-        schemaOrgItems.push(
-            definePerson({
-                name: title,
-                description,
-                image: schemaOrg.person.image || ogImage,
-                sameAs: schemaOrg.person.sameAs,
-            }),
-        )
-
-    if (schemaOrg) {
-        useSchemaOrg(schemaOrgItems)
-    }
+            wp &&
+                defineWebPage({
+                    name: title,
+                    description,
+                    datePublished: wp.datePublished,
+                    dateModified: wp.dateModified,
+                    author: wp.author
+                        ? definePerson({
+                              url: `/@${wp.author.username}`,
+                              name: wp.author.name,
+                              description: wp.author.description,
+                              image: wp.author.image,
+                          })
+                        : undefined,
+                    breadcrumb: wp.breadcrumb
+                        ? defineBreadcrumb({ itemListElement: wp.breadcrumb })
+                        : undefined,
+                    primaryImageOfPage: ogImage,
+                    inLanguage,
+                }),
+            schemaOrg.image &&
+                defineImage({
+                    url: typeof schemaOrg.image === 'boolean' ? ogImage : schemaOrg.image.url,
+                    description,
+                }),
+            schemaOrg.person &&
+                definePerson({
+                    name: title,
+                    description,
+                    image: schemaOrg.person.image || ogImage,
+                    sameAs: schemaOrg.person.sameAs,
+                }),
+        ].filter((x): x is Exclude<typeof x, false | undefined> => Boolean(x)),
+    )
 }

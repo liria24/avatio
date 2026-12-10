@@ -5,15 +5,14 @@ import type { BatchItem } from 'drizzle-orm/batch'
 import { z } from 'zod'
 
 const paramsSchema = z.object({ id: z.uuid() })
-const bodySchema = setupDraftsUpdateSchema
 
 export default authedSessionEventHandler(
-    async ({ session, db, services }) => {
+    async ({ event, session, db }) => {
         const [{ id }, { expectedRevision, setupId, content: input }] = await Promise.all([
             validateParams(paramsSchema),
-            validateBody(bodySchema),
+            validateBody(setupDraftsUpdateSchema),
         ])
-        if (input.points !== undefined && !(await canUseSetupItemPoints(services)))
+        if (input.points !== undefined && !(await canUseSetupItemPoints(event, session.user)))
             throw serverError.forbidden()
         await enforceRateLimit({ binding: 'RATE_LIMIT_DRAFT', key: `drafts:${session.user.id}` })
 
@@ -72,30 +71,21 @@ export default authedSessionEventHandler(
                 throw serverError.badRequest({
                     responseMessage: 'You have reached the maximum number of setup drafts allowed.',
                 })
-
-            const queries: BatchItem<'sqlite'>[] = [
-                db.insert(setupDrafts).values({
-                    id,
-                    userId: session.user.id,
-                    setupId,
-                    revision: 1,
-                    content,
-                }),
+            await executeAppBatch(db, [
+                db
+                    .insert(setupDrafts)
+                    .values({ id, userId: session.user.id, setupId, revision: 1, content }),
                 ...images.map((objectKey) =>
-                    db.insert(setupDraftImages).values({
-                        id: crypto.randomUUID(),
-                        setupDraftId: id,
-                        objectKey,
-                    }),
+                    db
+                        .insert(setupDraftImages)
+                        .values({ id: crypto.randomUUID(), setupDraftId: id, objectKey }),
                 ),
-            ]
-            await executeAppBatch(db, queries)
+            ])
             return { id, revision: 1 }
         }
 
         if (existing.revision !== expectedRevision) throw serverError.conflict()
         const revision = expectedRevision + 1
-        const now = new Date()
         const currentSave = and(
             eq(setupDrafts.id, id),
             eq(setupDrafts.userId, session.user.id),
@@ -105,7 +95,7 @@ export default authedSessionEventHandler(
         const queries: BatchItem<'sqlite'>[] = [
             db
                 .update(setupDrafts)
-                .set({ setupId, content, revision, updatedAt: now })
+                .set({ setupId, content, revision, updatedAt: new Date() })
                 .where(
                     and(
                         eq(setupDrafts.id, id),

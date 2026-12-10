@@ -1,144 +1,49 @@
 <script lang="ts" setup>
-const auditLogAttributes: Record<
-    AuditActionType,
-    {
-        icon: string
-        label: string
-        color: 'primary' | 'success' | 'error' | 'info' | 'secondary' | 'warning' | 'neutral'
-    }
-> = {
-    user_ban: {
-        icon: 'mingcute:forbid-circle-fill',
-        label: 'Banned user',
-        color: 'error',
-    },
-    user_unban: {
-        icon: 'mingcute:back-fill',
-        label: 'Unbanned user',
-        color: 'info',
-    },
-    user_delete: {
-        icon: 'mingcute:user-x-fill',
-        label: 'Deleted user',
-        color: 'error',
-    },
-    user_role_change: {
-        icon: 'mingcute:user-security-fill',
-        label: 'Changed user role',
-        color: 'info',
-    },
-    user_shop_verify: {
-        icon: 'mingcute:store-fill',
-        label: 'Verified user shop',
-        color: 'success',
-    },
-    user_shop_unverify: {
-        icon: 'mingcute:close-circle-fill',
-        label: 'Unverified user shop',
-        color: 'error',
-    },
-    user_badge_grant: {
-        icon: 'mingcute:award-fill',
-        label: 'Granted user badge',
-        color: 'success',
-    },
-    user_badge_revoke: {
-        icon: 'mingcute:award-fill',
-        label: 'Revoked user badge',
-        color: 'error',
-    },
-    setup_hide: {
-        icon: 'mingcute:eye-close-fill',
-        label: 'Hidden setup',
-        color: 'secondary',
-    },
-    setup_unhide: {
-        icon: 'mingcute:eye-2-fill',
-        label: 'Unhidden setup',
-        color: 'secondary',
-    },
-    setup_delete: {
-        icon: 'mingcute:delete-2-fill',
-        label: 'Deleted setup',
-        color: 'error',
-    },
-    report_resolve: {
-        icon: 'mingcute:check-circle-fill',
-        label: 'Resolved report',
-        color: 'success',
-    },
-    feedback_close: {
-        icon: 'mingcute:forbid-circle-fill',
-        label: 'Closed feedback',
-        color: 'success',
-    },
-    cleanup: {
-        icon: 'mingcute:delete-2-fill',
-        label: 'Performed cleanup',
-        color: 'info',
-    },
-    image_upload_url_create: {
-        icon: 'mingcute:upload-fill',
-        label: 'Created image upload URL',
-        color: 'info',
-    },
-    image_upload_complete: {
-        icon: 'mingcute:pic-fill',
-        label: 'Completed image upload',
-        color: 'success',
-    },
-    image_move: {
-        icon: 'mingcute:transfer-3-fill',
-        label: 'Moved image',
-        color: 'info',
-    },
-    image_delete: {
-        icon: 'mingcute:delete-2-fill',
-        label: 'Deleted image',
-        color: 'error',
-    },
-    image_cleanup: {
-        icon: 'mingcute:broom-fill',
-        label: 'Cleaned up image',
-        color: 'info',
-    },
+const auditActionLabels: Record<AuditActionType, string> = {
+    user_ban: 'Banned user',
+    user_unban: 'Unbanned user',
+    user_delete: 'Deleted user',
+    user_role_change: 'Changed user role',
+    user_shop_verify: 'Verified user shop',
+    user_shop_unverify: 'Unverified user shop',
+    user_badge_grant: 'Granted user badge',
+    user_badge_revoke: 'Revoked user badge',
+    setup_hide: 'Hidden setup',
+    setup_unhide: 'Unhidden setup',
+    setup_delete: 'Deleted setup',
+    report_resolve: 'Resolved report',
+    feedback_close: 'Closed feedback',
+    cleanup: 'Performed cleanup',
+    image_upload_url_create: 'Created image upload URL',
+    image_upload_complete: 'Completed image upload',
+    image_move: 'Moved image',
+    image_delete: 'Deleted image',
+    image_cleanup: 'Cleaned up image',
 }
 
 const { data, refresh } = await useFetch('/api/admin/audit-log', {
     dedupe: 'defer',
     transform: (res) => ({
         data: Object.entries(
-            res.data.reduce(
-                (groups, log) => {
-                    const date = new Date(log.createdAt).toLocaleDateString('ja-JP', {
-                        year: 'numeric',
-                        month: '2-digit',
-                        day: '2-digit',
-                    })
-                    ;(groups[date] ??= []).push(log)
-                    return groups
-                },
-                {} as Record<string, typeof res.data>,
-            ),
+            res.data.reduce<Record<string, typeof res.data>>((groups, log) => {
+                const date = new Date(log.createdAt).toLocaleDateString('ja-JP', {
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit',
+                })
+                ;(groups[date] ??= []).push(log)
+                return groups
+            }, {}),
         ).map(([date, items]) => ({ date, items })),
         pagination: res.pagination,
     }),
     default: () => ({
         data: [],
-        pagination: {
-            page: 1,
-            limit: 0,
-            total: 0,
-            totalPages: 0,
-            hasPrev: false,
-            hasNext: false,
-        },
+        pagination: { page: 1, limit: 0, total: 0, totalPages: 0, hasPrev: false, hasNext: false },
     }),
 })
 
-useSeo({
-    title: 'Admin - Audit Logs',
-})
+useSeo({ title: 'Admin - Audit Logs' })
 </script>
 
 <template>
@@ -156,14 +61,10 @@ useSeo({
                 </template>
             </UDashboardNavbar>
         </template>
-
         <template #body>
             <UPageList>
                 <template v-for="group in data.data" :key="`group-${group.date}`">
-                    <div class="p-1 font-mono text-xs">
-                        {{ group.date }}
-                    </div>
-
+                    <div class="p-1 font-mono text-xs">{{ group.date }}</div>
                     <div
                         v-for="log in group.items"
                         :key="`log-${log.id}`"
@@ -174,7 +75,6 @@ useSeo({
                             time-style="medium"
                             class="text-muted"
                         />
-
                         <NuxtLink v-if="log.user" :to="`/@${log.user.username}`">
                             <UAvatar
                                 :src="log.user.image || undefined"
@@ -183,9 +83,7 @@ useSeo({
                                 size="3xs"
                             />
                         </NuxtLink>
-
-                        <span> {{ auditLogAttributes[log.action].label }}: </span>
-
+                        <span> {{ auditActionLabels[log.action] }}: </span>
                         <p>{{ log.details }}</p>
                     </div>
                 </template>

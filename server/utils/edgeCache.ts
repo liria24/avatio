@@ -1,62 +1,47 @@
 import type { CacheInvalidationInput, CacheInvalidator } from '@avatio/core'
-import type { H3Event } from '@nuxt/nitro-server/h3'
 import { eq, or } from 'drizzle-orm'
+import type { H3Event } from 'nitro/h3'
 import { setupCoauthors, setups } from '~~/database/schema'
 
 const log = logger('edgeCache')
-
 export const EDGE_CACHE_TAGS = {
     changelogs: 'changelogs',
+    content: 'content',
     items: 'items',
     popularAvatars: 'popular-avatars',
     setups: 'setups',
     users: 'users',
 } as const
 
-const EDGE_CACHE_BROWSER_CONTROL = 'public, max-age=60'
 export const EDGE_CACHE_CONTROL =
     'public, max-age=900, stale-while-revalidate=3600, stale-if-error=3600'
 export const NO_STORE_CACHE_CONTROL = 'private, no-store'
-
-const EDGE_CACHE_TAG_PATTERN = /^[\x21-\x7e]+$/
-const MAX_TAG_LENGTH = 1024
-
 const normalizeTags = (tags: Iterable<string>) =>
-    [...new Set(tags)].filter(
-        (tag) => tag.length > 0 && tag.length <= MAX_TAG_LENGTH && EDGE_CACHE_TAG_PATTERN.test(tag),
-    )
+    [...new Set(tags)].filter((t) => t.length > 0 && t.length <= 1024 && /^[\x21-\x7e]+$/.test(t))
 
 export const getSetupCacheTag = (id: Setup['id']) => `setup:${id}`
 export const getCatalogItemCacheTag = (id: string) => `item:${id}`
 
-const getNormalizedPathname = (pathname: string) => {
-    const normalized = pathname.replace(/^\/(?:en|ja)(?=\/|$)/, '')
-    return normalized || '/'
-}
-
 export const getPublicDocumentCacheTags = (pathname: string) => {
-    const path = getNormalizedPathname(pathname)
-
+    const path = pathname.replace(/^\/(?:en|ja)(?=\/|$)/, '') || '/'
     if (path === '/') return [EDGE_CACHE_TAGS.changelogs, EDGE_CACHE_TAGS.setups]
     if (path === '/search') return [EDGE_CACHE_TAGS.popularAvatars, EDGE_CACHE_TAGS.setups]
     if (path === '/changelogs') return [EDGE_CACHE_TAGS.changelogs]
+    if (path === '/faq' || path === '/terms' || path === '/privacy-policy')
+        return [EDGE_CACHE_TAGS.content]
     if (/^\/@[^/]+$/.test(path)) return [EDGE_CACHE_TAGS.setups, EDGE_CACHE_TAGS.users]
-
     const setupId = getSetupIdFromPath(pathname)
     if (setupId) return [getSetupCacheTag(setupId)]
 }
 
 export const getPublicEdgeCacheHeaders = (tags: Iterable<string>, varyCookie = false) => {
-    const normalizedTags = normalizeTags(tags)
-    const headers: Record<string, string> = {
-        'Cache-Control': EDGE_CACHE_BROWSER_CONTROL,
+    const normalized = normalizeTags(tags)
+    return {
+        'Cache-Control': 'public, max-age=60',
         'Cloudflare-CDN-Cache-Control': EDGE_CACHE_CONTROL,
+        ...(normalized.length && { 'Cache-Tag': normalized.join(',') }),
+        ...(varyCookie && { Vary: 'Cookie' }),
     }
-
-    if (normalizedTags.length) headers['Cache-Tag'] = normalizedTags.join(',')
-    if (varyCookie) headers.Vary = 'Cookie'
-
-    return headers
 }
 
 export const getDocumentCacheHeaders = (
@@ -65,23 +50,15 @@ export const getDocumentCacheHeaders = (
     cookieHeader?: string | null,
 ) => {
     const tags = getPublicDocumentCacheTags(pathname)
-    if (statusCode !== 200 || !tags || hasBetterAuthSessionCookie(cookieHeader))
-        return { 'Cache-Control': NO_STORE_CACHE_CONTROL }
-
-    return getPublicEdgeCacheHeaders(tags, true)
+    return statusCode !== 200 || !tags || hasBetterAuthSessionCookie(cookieHeader)
+        ? { 'Cache-Control': NO_STORE_CACHE_CONTROL }
+        : getPublicEdgeCacheHeaders(tags, true)
 }
 
-export const applyPublicEdgeCache = (
-    event: H3Event,
-    tags: Iterable<string>,
-    varyCookie = false,
-) => {
+export const applyPublicEdgeCache = (event: H3Event, tags: Iterable<string>, varyCookie = false) =>
     setResponseHeaders(event, getPublicEdgeCacheHeaders(tags, varyCookie))
-}
-
-export const applyNoStoreCache = (event: H3Event) => {
+export const applyNoStoreCache = (event: H3Event) =>
     setResponseHeader(event, 'Cache-Control', NO_STORE_CACHE_CONTROL)
-}
 
 const retryInvalidation = async (
     invalidator: CacheInvalidator,
@@ -103,7 +80,6 @@ export const invalidateCacheResources = async (
     operation: string,
 ) => {
     const invalidator = getCacheInvalidator(event)
-
     try {
         await invalidator.invalidate(input)
     } catch (error) {
@@ -121,10 +97,9 @@ export const getUserContentCacheResources = async (
         .from(setups)
         .leftJoin(setupCoauthors, eq(setupCoauthors.setupId, setups.id))
         .where(or(eq(setups.userId, userId), eq(setupCoauthors.userId, userId)))
-
     return {
         users: [userId],
-        setups: relatedSetups.map((setup) => setup.id),
+        setups: relatedSetups.map((s) => s.id),
         collections: [EDGE_CACHE_TAGS.changelogs, EDGE_CACHE_TAGS.setups, EDGE_CACHE_TAGS.users],
     }
 }

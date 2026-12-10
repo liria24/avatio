@@ -1,6 +1,5 @@
 export const useBadges = () => {
     const { t } = useI18n()
-
     const badgeDefinitions = computed<
         Record<UserBadge, { icon: string; iconScale: number; label: string }>
     >(() => ({
@@ -34,17 +33,8 @@ export const useBadges = () => {
             iconScale: 1,
             label: t('badges.publisherOwner'),
         },
-        patrol: {
-            icon: 'fluent-color:shield-24',
-            iconScale: 1,
-            label: t('badges.patrol'),
-        },
-        idea_man: {
-            icon: 'fluent-color:lightbulb-24',
-            iconScale: 1,
-            label: t('badges.ideaMan'),
-        },
+        patrol: { icon: 'fluent-color:shield-24', iconScale: 1, label: t('badges.patrol') },
+        idea_man: { icon: 'fluent-color:lightbulb-24', iconScale: 1, label: t('badges.ideaMan') },
     }))
-
     return { badgeDefinitions }
 }

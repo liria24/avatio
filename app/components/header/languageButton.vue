@@ -1,23 +1,13 @@
 <script setup lang="ts">
 const { locales, setLocale } = useI18n()
+const items = computed(() =>
+    locales.value.map((l) => ({ label: l.name, icon: l.icon, onSelect: () => setLocale(l.code) })),
+)
 </script>
 
 <template>
     <ClientOnly>
-        <UDropdownMenu
-            :items="
-                locales.map((locale) => ({
-                    label: locale.name,
-                    icon: locale.icon,
-                    onSelect: () => setLocale(locale.code),
-                }))
-            "
-            :content="{
-                align: 'center',
-                side: 'bottom',
-                sideOffset: 8,
-            }"
-        >
+        <UDropdownMenu :items :content="{ align: 'center', side: 'bottom', sideOffset: 8 }">
             <UTooltip :text="$t('language')" :delay-duration="50">
                 <UButton
                     icon="mingcute:translate-2-line"
@@ -26,7 +16,6 @@ const { locales, setLocale } = useI18n()
                 />
             </UTooltip>
         </UDropdownMenu>
-
         <template #fallback>
             <UButton
                 icon="mingcute:translate-2-line"

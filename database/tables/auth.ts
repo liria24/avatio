@@ -1,6 +1,7 @@
+import { sql } from 'drizzle-orm'
 import { foreignKey, index, integer, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
-import { boolean, identity, now, timestamp, uuid } from './columns'
+import { boolean, fk, identity, now, timestamp, timestamps, uuid } from './columns'
 
 export const userBadge = [
     'developer',
@@ -30,11 +31,7 @@ export const idempotencyRequests = snakeCase.table(
     'idempotency_requests',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         scope: text().notNull(),
         route: text().notNull(),
         key: text().notNull(),
@@ -77,7 +74,10 @@ export const users = snakeCase.table(
         links: text({ mode: 'json' }).$type<string[]>(),
         lastAgreedToTerms: timestamp().default(now),
     },
-    (table) => [uniqueIndex('user_email_unique').on(table.email)],
+    (table) => [
+        uniqueIndex('user_email_unique').on(table.email),
+        index('users_created_at_idx').on(table.createdAt),
+    ],
 )
 
 export const legalAcceptances = snakeCase.table(
@@ -109,11 +109,7 @@ export const sessions = snakeCase.table(
         id: text().primaryKey(),
         expiresAt: timestamp().notNull(),
         token: text().notNull().unique(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         ipAddress: text(),
         userAgent: text(),
         userId: text().notNull(),
@@ -164,11 +160,7 @@ export const verifications = snakeCase.table(
         identifier: text().notNull(),
         value: text().notNull(),
         expiresAt: timestamp().notNull(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
     },
     (table) => [index('verification_identifier_idx').on(table.identifier)],
 )
@@ -189,15 +181,8 @@ export const userBadges = snakeCase.table(
         badge: text({ enum: userBadge }).notNull(),
     },
     (table) => [
-        index('user_badges_user_id_index').on(table.userId),
         uniqueIndex('user_badges_user_badge_uidx').on(table.userId, table.badge),
-        foreignKey({
-            name: 'user_badges_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('user_badges_user_id_fkey', table.userId, users.id),
     ],
 )
 
@@ -205,24 +190,14 @@ export const userSettings = snakeCase.table(
     'user_settings',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
-        updatedAt: timestamp()
-            .default(now)
-            .$onUpdate(() => new Date())
-            .notNull(),
+        ...timestamps(),
         userId: text().notNull(),
         showPrivateSetups: boolean().default(true).notNull(),
         showNSFW: boolean().default(false).notNull(),
     },
     (table) => [
         uniqueIndex('user_settings_user_id_unique').on(table.userId),
-        foreignKey({
-            name: 'user_settings_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('user_settings_user_id_fkey', table.userId, users.id),
     ],
 )
 
@@ -235,24 +210,10 @@ export const followUsers = snakeCase.table(
         targetUserId: text().notNull(),
     },
     (table) => [
-        index('follow_users_id_index').on(table.id),
-        index('follow_users_user_id_index').on(table.userId),
         index('follow_users_target_user_id_index').on(table.targetUserId),
         uniqueIndex('follow_users_user_target_uidx').on(table.userId, table.targetUserId),
-        foreignKey({
-            name: 'follow_users_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
-        foreignKey({
-            name: 'follow_users_target_user_id_fkey',
-            columns: [table.targetUserId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('follow_users_user_id_fkey', table.userId, users.id),
+        fk('follow_users_target_user_id_fkey', table.targetUserId, users.id),
     ],
 )
 
@@ -280,15 +241,12 @@ export const notifications = snakeCase.table(
         dedupeKey: text(),
     },
     (table) => [
-        index('notifications_user_id_index').on(table.userId),
         index('notifications_type_index').on(table.type),
+        index('notifications_user_created_idx').on(table.userId, table.createdAt),
+        index('notifications_user_unread_idx')
+            .on(table.userId)
+            .where(sql`${table.readAt} IS NULL`),
         uniqueIndex('notifications_user_dedupe_uidx').on(table.userId, table.dedupeKey),
-        foreignKey({
-            name: 'notifications_user_id_fkey',
-            columns: [table.userId],
-            foreignColumns: [users.id],
-        })
-            .onDelete('cascade')
-            .onUpdate('cascade'),
+        fk('notifications_user_id_fkey', table.userId, users.id),
     ],
 )

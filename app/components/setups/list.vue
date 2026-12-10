@@ -4,86 +4,88 @@ import type { ObjectDirective } from 'vue'
 
 import type { SetupEntranceBatch } from '~/composables/setupEntrance'
 
-interface Props {
+const {
+    setups = [],
+    loading = false,
+    entrance,
+} = defineProps<{
     setups?: ReturnType<typeof useSetupsList>['setups']['value']
     loading?: boolean
     entrance?: Map<string, SetupEntranceBatch>
-}
-const { setups = [], loading = false, entrance } = defineProps<Props>()
+}>()
 
 const { isMobile } = useDevice()
 let observer: IntersectionObserver | undefined
 const waiting = new Map<HTMLElement, () => void>()
 const running = new Map<HTMLElement, ReturnType<typeof setTimeout>>()
-const motion = usePreferredReducedMotion()
-function release(element: HTMLElement) {
-    observer?.unobserve(element)
-    waiting.delete(element)
-    element.classList.remove('setup-card-waiting')
-    element.removeEventListener('focusin', focus)
+const motion = useSharedReducedMotion()
+
+const release = (el: HTMLElement) => {
+    observer?.unobserve(el)
+    waiting.delete(el)
+    el.classList.remove('setup-card-waiting')
+    el.removeEventListener('focusin', focus)
     if (!waiting.size) {
         observer?.disconnect()
         observer = undefined
     }
 }
-function focus(event: Event) {
-    const element = event.currentTarget as HTMLElement
-    waiting.get(element)?.()
-    finish(element)
+const finish = (el: HTMLElement) => {
+    release(el)
+    clearTimeout(running.get(el))
+    running.delete(el)
+    el.classList.remove('setup-card-enter')
 }
-function finish(element: HTMLElement) {
-    release(element)
-    clearTimeout(running.get(element))
-    running.delete(element)
-    element.classList.remove('setup-card-enter')
+function focus(e: Event) {
+    const el = e.currentTarget as HTMLElement
+    waiting.get(el)?.()
+    finish(el)
 }
-function bindEntrance(element: HTMLElement, value: string) {
+const bindEntrance = (el: HTMLElement, value: string) => {
     const batch = entrance?.get(value)
-    if (!batch || waiting.has(element)) return
+    if (!batch || waiting.has(el)) return
     const start = () => {
         entrance?.delete(value)
-        release(element)
-        if (motion.value !== 'reduce') {
-            element.style.animationDelay = `${batch.delay}ms`
-            element.classList.add('setup-card-enter')
-            element.addEventListener('focusin', focus)
-            running.set(
-                element,
-                setTimeout(() => finish(element), batch.delay + 180),
-            )
-        }
+        release(el)
+        if (motion.value === 'reduce') return
+        el.style.animationDelay = `${batch.delay}ms`
+        el.classList.add('setup-card-enter')
+        el.addEventListener('focusin', focus)
+        running.set(
+            el,
+            setTimeout(() => finish(el), batch.delay + 180),
+        )
     }
     if (!batch.appended || motion.value === 'reduce' || typeof IntersectionObserver === 'undefined')
         return start()
     observer ??= new IntersectionObserver((entries) => {
-        for (const entry of entries)
-            if (entry.isIntersecting) waiting.get(entry.target as HTMLElement)?.()
+        for (const e of entries) if (e.isIntersecting) waiting.get(e.target as HTMLElement)?.()
     })
-    waiting.set(element, start)
-    element.classList.add('setup-card-waiting')
-    element.addEventListener('focusin', focus)
-    observer.observe(element)
+    waiting.set(el, start)
+    el.classList.add('setup-card-waiting')
+    el.addEventListener('focusin', focus)
+    observer.observe(el)
 }
+
 const vEntrance: ObjectDirective<HTMLElement, string> = {
-    getSSRProps({ value }) {
+    getSSRProps: ({ value }) => {
         const batch = entrance?.get(value)
         return batch
             ? { class: 'setup-card-enter', style: { animationDelay: `${batch.delay}ms` } }
             : {}
     },
-    mounted: (element, { value }) => bindEntrance(element, value),
-    updated: (element, { value }) => bindEntrance(element, value),
+    mounted: (el, { value }) => bindEntrance(el, value),
+    updated: (el, { value }) => bindEntrance(el, value),
     beforeUnmount: finish,
 }
-watch(motion, (value) => {
-    if (value === 'reduce') {
-        for (const start of [...waiting.values()]) start()
-        for (const element of running.keys()) finish(element)
-    }
+
+watch(motion, (v) => {
+    if (v !== 'reduce') return
+    for (const start of [...waiting.values()]) start()
+    for (const el of running.keys()) finish(el)
 })
 onBeforeUnmount(() => {
-    for (const element of waiting.keys()) finish(element)
-    for (const element of running.keys()) finish(element)
+    for (const el of [...waiting.keys(), ...running.keys()]) finish(el)
 })
 </script>
 
@@ -95,11 +97,9 @@ onBeforeUnmount(() => {
             size="24"
             class="mt-4 self-center bg-zinc-500"
         />
-
         <p v-else-if="!setups?.length" class="text-muted mt-4 self-center text-center text-sm">
             {{ $t('search.listEmpty') }}
         </p>
-
         <MasonryWall
             v-else
             :items="setups"
@@ -111,9 +111,7 @@ onBeforeUnmount(() => {
             :ssr-columns="isMobile ? 2 : 3"
         >
             <template #default="{ item, index }">
-                <div :key="item.id" v-entrance="item.id">
-                    <SetupsLink :setup="item" :index />
-                </div>
+                <div :key="item.id" v-entrance="item.id"><SetupsLink :setup="item" :index /></div>
             </template>
         </MasonryWall>
     </div>

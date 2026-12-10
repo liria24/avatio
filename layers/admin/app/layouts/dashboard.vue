@@ -2,18 +2,46 @@
 const { app } = useAppConfig()
 const { user, signOut } = useUserSession()
 const revoke = () => signOut({ onSuccess: () => reloadNuxtApp() })
-const { getSummary } = useAdmin()
-
-const { data: openCounts } = await getSummary()
-
+const { data: openCounts } = await useAdmin().getSummary()
 const dev = import.meta.dev
+
+const navItems = computed(() => [
+    [
+        { label: 'Users', icon: 'mingcute:group-2-fill', to: '/admin/users' },
+        { label: 'Setups', icon: 'mingcute:sparkles-fill', to: '/admin/setups' },
+        { label: 'Items', icon: 'mingcute:package-2-fill', to: '/admin/items' },
+        { label: 'Changelogs', icon: 'mingcute:cube-fill', to: '/admin/changelogs' },
+    ],
+    [
+        {
+            label: 'Feedbacks',
+            icon: 'mingcute:chat-3-fill',
+            to: '/admin/feedbacks',
+            badge: openCounts.value?.feedbackOpenCount || undefined,
+        },
+        {
+            label: 'Reports',
+            icon: 'mingcute:flag-3-fill',
+            to: '/admin/reports',
+            badge: openCounts.value?.reportOpenCount || undefined,
+        },
+        { label: 'Emails', icon: 'mingcute:mail-fill', to: '/admin/emails' },
+    ],
+    [
+        { label: 'Audit Logs', icon: 'mingcute:terminal-box-fill', to: '/admin/audit-logs' },
+        { label: 'Config', icon: 'mingcute:settings-3-fill', to: '/admin/config' },
+    ],
+])
+const externalLinks = [
+    { to: app.liria.twitter, label: 'X/Twitter', icon: 'mingcute:social-x-fill' },
+    { to: app.repo, label: 'GitHub', icon: 'mingcute:github-fill' },
+]
 </script>
 
 <template>
     <div class="bg-elevated/70 fixed inset-0">
         <UDashboardGroup unit="rem" class="bg-default m-1 rounded-lg">
             <UDashboardSearch />
-
             <UDashboardSidebar
                 id="default"
                 collapsible
@@ -32,7 +60,6 @@ const dev = import.meta.dev
                             color="neutral"
                             class="text-highlighted gap-1.5 p-0 text-base font-extralight"
                         />
-
                         <UBadge
                             v-if="dev"
                             label="dev"
@@ -50,31 +77,9 @@ const dev = import.meta.dev
                         size="sm"
                         :ui="{ label: 'sr-only' }"
                     />
-
                     <UNavigationMenu
                         :collapsed
-                        :items="[
-                            {
-                                label: 'Users',
-                                icon: 'mingcute:group-2-fill',
-                                to: '/admin/users',
-                            },
-                            {
-                                label: 'Setups',
-                                icon: 'mingcute:sparkles-fill',
-                                to: '/admin/setups',
-                            },
-                            {
-                                label: 'Items',
-                                icon: 'mingcute:package-2-fill',
-                                to: '/admin/items',
-                            },
-                            {
-                                label: 'Changelogs',
-                                icon: 'mingcute:cube-fill',
-                                to: '/admin/changelogs',
-                            },
-                        ]"
+                        :items="navItems"
                         orientation="vertical"
                         tooltip
                         popover
@@ -84,66 +89,6 @@ const dev = import.meta.dev
                             linkLeadingIcon: 'size-4.25 text-toned',
                         }"
                     />
-
-                    <USeparator />
-
-                    <UNavigationMenu
-                        :collapsed
-                        :items="[
-                            {
-                                label: 'Feedbacks',
-                                icon: 'mingcute:chat-3-fill',
-                                to: '/admin/feedbacks',
-                                badge: openCounts?.feedbackOpenCount || undefined,
-                            },
-                            {
-                                label: 'Reports',
-                                icon: 'mingcute:flag-3-fill',
-                                to: '/admin/reports',
-                                badge: openCounts?.reportOpenCount || undefined,
-                            },
-                            {
-                                label: 'Emails',
-                                icon: 'mingcute:mail-fill',
-                                to: '/admin/emails',
-                            },
-                        ]"
-                        orientation="vertical"
-                        tooltip
-                        popover
-                        color="neutral"
-                        :ui="{
-                            link: 'gap-2.5 text-toned tracking-wide',
-                            linkLeadingIcon: 'size-4.25 text-toned',
-                        }"
-                    />
-
-                    <USeparator />
-
-                    <UNavigationMenu
-                        :collapsed
-                        :items="[
-                            {
-                                label: 'Audit Logs',
-                                icon: 'mingcute:terminal-box-fill',
-                                to: '/admin/audit-logs',
-                            },
-                            {
-                                label: 'Config',
-                                icon: 'mingcute:settings-3-fill',
-                                to: '/admin/config',
-                            },
-                        ]"
-                        orientation="vertical"
-                        tooltip
-                        popover
-                        color="neutral"
-                        :ui="{
-                            link: 'gap-2.5 text-toned tracking-wide',
-                            linkLeadingIcon: 'size-4.25 text-toned',
-                        }"
-                    />
-
                     <div class="mt-auto flex items-center px-1">
                         <UButton
                             :to="$localePath({ path: '/' })"
@@ -155,21 +100,13 @@ const dev = import.meta.dev
                             class="mr-auto"
                         />
                         <UButton
-                            :to="app.liria.twitter"
+                            v-for="link in externalLinks"
+                            :key="link.label"
+                            :to="link.to"
                             target="_blank"
                             external
-                            aria-label="X/Twitter"
-                            icon="mingcute:social-x-fill"
-                            variant="ghost"
-                            color="neutral"
-                            size="sm"
-                        />
-                        <UButton
-                            :to="app.repo"
-                            target="_blank"
-                            external
-                            aria-label="GitHub"
-                            icon="mingcute:github-fill"
+                            :aria-label="link.label"
+                            :icon="link.icon"
                             variant="ghost"
                             color="neutral"
                             size="sm"
@@ -179,21 +116,14 @@ const dev = import.meta.dev
 
                 <template #footer="{ collapsed }">
                     <UDropdownMenu
-                        :content="{
-                            align: 'start',
-                            side: 'right',
-                        }"
+                        :content="{ align: 'start', side: 'right' }"
                         :items="[
                             {
                                 to: '/settings',
                                 label: 'Settings',
                                 icon: 'mingcute:settings-1-fill',
                             },
-                            {
-                                label: 'Logout',
-                                icon: 'mingcute:exit-fill',
-                                onClick: () => revoke(),
-                            },
+                            { label: 'Logout', icon: 'mingcute:exit-fill', onClick: revoke },
                         ]"
                     >
                         <button
@@ -224,9 +154,7 @@ const dev = import.meta.dev
                 </template>
             </UDashboardSidebar>
 
-            <main class="@container-size min-h-dvh w-full">
-                <slot />
-            </main>
+            <main class="@container-size min-h-dvh w-full"><slot /></main>
         </UDashboardGroup>
     </div>
 </template>

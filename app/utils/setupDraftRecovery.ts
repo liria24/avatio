@@ -9,47 +9,49 @@ export interface SetupDraftRecoveryRecord {
     updatedAt: number
 }
 
-const databaseName = 'avatio-setup-draft-recovery'
-const storeName = 'setup-draft-recovery'
+const DB_NAME = 'avatio-setup-draft-recovery'
+const STORE_NAME = 'setup-draft-recovery'
+let cachedDbPromise: Promise<IDBDatabase> | null = null
 
-const openRecoveryDatabase = () =>
-    new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(databaseName, 1)
-        request.onupgradeneeded = () => request.result.createObjectStore(storeName)
-        request.onsuccess = () => resolve(request.result)
-        request.onerror = () => reject(request.error)
-    })
+const openDb = () =>
+    (cachedDbPromise ??= new Promise<IDBDatabase>((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1)
+        req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME)
+        req.onsuccess = () => {
+            const db = req.result
+            db.onclose = () => (cachedDbPromise = null)
+            db.onversionchange = () => {
+                db.close()
+                cachedDbPromise = null
+            }
+            resolve(db)
+        }
+        req.onerror = () => {
+            cachedDbPromise = null
+            reject(req.error)
+        }
+    }))
 
-const run = async <T>(
-    mode: IDBTransactionMode,
-    operation: (store: IDBObjectStore) => IDBRequest<T>,
-) => {
+const run = async <T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>) => {
     if (!('indexedDB' in globalThis)) return null
-    const database = await openRecoveryDatabase()
-    try {
-        return await new Promise<T>((resolve, reject) => {
-            const transaction = database.transaction(storeName, mode)
-            const request = operation(transaction.objectStore(storeName))
-            let result: T
-            request.addEventListener('success', () => {
-                result = request.result
-            })
-            request.onerror = () => reject(request.error)
-            transaction.oncomplete = () => resolve(result)
-            transaction.onabort = () => reject(transaction.error)
-        })
-    } finally {
-        database.close()
-    }
+    const db = await openDb()
+    return new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, mode)
+        const req = op(tx.objectStore(STORE_NAME))
+        let result: T
+        req.addEventListener('success', () => (result = req.result))
+        req.onerror = () => reject(req.error)
+        tx.oncomplete = () => resolve(result)
+        tx.onabort = () => reject(tx.error)
+    })
 }
 
 export const saveSetupDraftRecovery = (record: SetupDraftRecoveryRecord) =>
     run('readwrite', (store) => store.put(record, [record.ownerId, record.id]))
 
 export const loadSetupDraftRecovery = async (ownerId: string, id: string) => {
-    // Older rows have no verifiable owner and must never be restored into an account.
-    const record = await run<SetupDraftRecoveryRecord | undefined>('readonly', (store) =>
-        store.get([ownerId, id]),
+    const record = await run<SetupDraftRecoveryRecord | undefined>('readonly', (s) =>
+        s.get([ownerId, id]),
     )
     return record?.ownerId === ownerId && record.id === id ? record : null
 }
@@ -72,9 +74,9 @@ export const acknowledgeSetupDraftRecovery = (
 ) =>
     run('readwrite', (store) => {
         const key = [ownerId, id]
-        const request: IDBRequest<SetupDraftRecoveryRecord | undefined> = store.get(key)
-        request.addEventListener('success', () => {
-            const record = request.result
+        const req: IDBRequest<SetupDraftRecoveryRecord | undefined> = store.get(key)
+        req.addEventListener('success', () => {
+            const record = req.result
             if (
                 !record ||
                 record.ownerId !== ownerId ||
@@ -85,5 +87,5 @@ export const acknowledgeSetupDraftRecovery = (
             if (matchesSetupDraftRecovery(record, snapshot)) store.delete(key)
             else store.put({ ...record, revision }, key)
         })
-        return request
+        return req
     })

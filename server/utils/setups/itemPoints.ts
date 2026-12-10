@@ -10,17 +10,17 @@ export const createSetupPointStatements = (
     entryIds: readonly string[],
     imageIds: readonly string[],
 ) => {
-    if (new Set(points.map(({ id }) => id)).size !== points.length)
+    if (new Set(points.map((p) => p.id)).size !== points.length)
         throw serverError.badRequest({ responseMessage: 'Duplicate point ID.' })
     const entryIdSet = new Set(entryIds)
     const imageIdSet = new Set(imageIds)
-    if (points.some(({ entryId, imageId }) => !entryIdSet.has(entryId) || !imageIdSet.has(imageId)))
+    if (points.some((p) => !entryIdSet.has(p.entryId) || !imageIdSet.has(p.imageId)))
         throw serverError.badRequest({
             responseMessage: 'Point references must belong to this setup.',
         })
 
     const queries: BatchItem<'sqlite'>[] = []
-    // Six binds per point, with at most 100 binds per statement in D1.
+    // Six binds per point, max 100 binds per statement in D1.
     for (let offset = 0; offset < points.length; offset += 16)
         queries.push(
             db.insert(setupImagePoints).values(
@@ -62,19 +62,19 @@ export const updateSetupPointStatements = async (
                 .select({ stableId: setupImages.stableId })
                 .from(setupImages)
                 .where(eq(setupImages.setupId, setupId))
-        ).map(({ stableId }) => stableId)
+        ).map((r) => r.stableId)
     const inserts = createSetupPointStatements(db, setupId, points, entryIds, storedImages)
     for (let offset = 0; offset < points.length; offset += 100) {
-        const claimedPoints = await db
+        const claimed = await db
             .select({ setupId: setupImagePoints.setupId })
             .from(setupImagePoints)
             .where(
                 inArray(
                     setupImagePoints.id,
-                    points.slice(offset, offset + 100).map(({ id }) => id),
+                    points.slice(offset, offset + 100).map((p) => p.id),
                 ),
             )
-        if (claimedPoints.some((point) => point.setupId !== setupId))
+        if (claimed.some((p) => p.setupId !== setupId))
             throw serverError.badRequest({ responseMessage: 'Point ID belongs to another setup.' })
     }
     return [db.delete(setupImagePoints).where(belongsToSetup), ...inserts]
@@ -88,7 +88,7 @@ export const retainDraftItemPoints = (
     content: Omit<SetupDraftContent, 'points'>,
     points: SetupPoint[],
 ) => {
-    const entryIds = new Set(content.items.map(({ id }) => id))
+    const entryIds = new Set(content.items.map((i) => i.id))
     const imageIds = new Set(content.images.map((url) => content.imageMetadata?.[url]?.id))
-    return points.filter(({ entryId, imageId }) => entryIds.has(entryId) && imageIds.has(imageId))
+    return points.filter((p) => entryIds.has(p.entryId) && imageIds.has(p.imageId))
 }

@@ -7,7 +7,6 @@ defineProps<{
     expanded: boolean
     highlightedPointId?: string
 }>()
-
 const emit = defineEmits<{ select: [point: SetupPoint] }>()
 </script>
 
@@ -18,12 +17,12 @@ const emit = defineEmits<{ select: [point: SetupPoint] }>()
         aria-hidden="true"
     >
         <line
-            v-for="(point, pointIndex) in points"
+            v-for="(point, i) in points"
             :key="`line-${point.id}`"
             :x1="`${point.x * 100}%`"
             :y1="`${point.y * 100}%`"
-            :x2="`${setupExpandedPointPosition(pointIndex, points.length).x * 100}%`"
-            :y2="`${setupExpandedPointPosition(pointIndex, points.length).y * 100}%`"
+            :x2="`${setupExpandedPointPosition(i, points.length).x * 100}%`"
+            :y2="`${setupExpandedPointPosition(i, points.length).y * 100}%`"
             class="stroke-primary"
             stroke-width="2"
         />
@@ -56,10 +55,10 @@ const emit = defineEmits<{ select: [point: SetupPoint] }>()
     </button>
 
     <button
-        v-for="(point, pointIndex) in expanded ? points : []"
+        v-for="(point, i) in expanded ? points : []"
         :key="`expanded-${point.id}`"
         type="button"
-        :style="setupPointStyle(setupExpandedPointPosition(pointIndex, points.length))"
+        :style="setupPointStyle(setupExpandedPointPosition(i, points.length))"
         :aria-label="entryById.get(point.entryId)?.catalogItem.name ?? point.entryId"
         class="ring-default absolute z-10 size-16 -translate-1/2 overflow-hidden rounded-xl bg-white shadow-xl ring-2"
         @click.stop="emit('select', point)"

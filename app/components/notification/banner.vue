@@ -1,45 +1,28 @@
 <script lang="ts" setup>
 import type { Notification } from '#imports'
 
-interface Props {
-    notification: Serialized<Notification>
-}
-const { notification } = defineProps<Props>()
-
+const { notification } = defineProps<{ notification: Serialized<Notification> }>()
 const { markAsRead } = useNotifications()
-
 const visible = ref(true)
-
 const onRead = async (id: string) => {
     visible.value = false
     await markAsRead(id)
 }
-
 const { labels, href } = useNotificationAttributes(notification.type, notification.payload)
 const to = computed(() => href || notification.actionUrl)
 </script>
 
 <template>
     <div v-if="visible" class="ring-accented flex items-center gap-3 rounded-lg p-2 ring-1">
-        <div v-if="to && !labels.actionLabel" class="flex grow flex-col gap-1 pl-2">
-            <NuxtLink :to="$localePath({ path: to })">
-                <p class="text-toned sentence text-xs">
-                    {{ labels.title }}
-                </p>
+        <div class="flex grow flex-col gap-1 pl-2">
+            <NuxtLink v-if="to && !labels.actionLabel" :to="$localePath({ path: to })">
+                <p class="text-toned sentence text-xs">{{ labels.title }}</p>
             </NuxtLink>
+            <p v-else class="text-toned sentence text-xs">{{ labels.title }}</p>
             <p v-if="labels.message?.length" class="text-muted sentence text-xs">
                 {{ labels.message }}
             </p>
         </div>
-        <div v-else class="flex grow flex-col gap-1 pl-2">
-            <p class="text-toned sentence text-xs">
-                {{ labels.title }}
-            </p>
-            <p v-if="labels.message?.length" class="text-muted sentence text-xs">
-                {{ labels.message }}
-            </p>
-        </div>
-
         <UButton
             v-if="to && labels.actionLabel"
             :to="$localePath({ path: to })"
@@ -49,7 +32,6 @@ const to = computed(() => href || notification.actionUrl)
             size="xs"
             @click="onRead(notification.id)"
         />
-
         <UButton
             :aria-label="$t('close')"
             icon="mingcute:close-line"

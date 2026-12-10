@@ -1,26 +1,19 @@
 <script setup lang="ts">
 const { createChangelog } = useAdmin()
-
-const state = reactive({
-    title: '',
-    markdown: '',
-})
+const state = reactive({ title: '', markdown: '' })
 const idempotencyKey = ref(crypto.randomUUID())
 
 const onSubmit = async () => {
     await createChangelog({ ...state, idempotencyKey: idempotencyKey.value })
     idempotencyKey.value = crypto.randomUUID()
 }
-
 const resetForm = () => {
     state.title = ''
     state.markdown = ''
     idempotencyKey.value = crypto.randomUUID()
 }
 
-useSeo({
-    title: 'Admin - Changelogs Compose',
-})
+useSeo({ title: 'Admin - Changelogs Compose' })
 </script>
 
 <template>
