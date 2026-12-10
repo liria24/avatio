@@ -261,7 +261,6 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -276,6 +275,7 @@ jobs:
             mutator-${{ runner.os }}-${{ github.base_ref }}-${{ hashFiles('mutator.config.ts', 'vitest.mutator.config.ts', 'bun.lock') }}-
             mutator-${{ runner.os }}-${{ github.base_ref }}-
       - name: Run diff-driven mutation check
+        continue-on-error: true
         run: vp exec mutator --since "$BASE_SHA" --include-test-changes --time-budget 300 --reporter text --reporter simplify
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

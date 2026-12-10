@@ -15,9 +15,13 @@ describe('quality and gated Worker delivery workflow', () => {
 
     it('keeps diff mutation checking non-blocking and scoped to pull requests', () => {
         const [, mutationSection] = checks.split('\n  mutation:\n')
+        const [jobAndSetup, runStep] = mutationSection!.split(
+            '- name: Run diff-driven mutation check\n',
+        )
         expect(mutationSection).toContain('name: mutation (diff)')
         expect(mutationSection).toContain("github.event_name == 'pull_request'")
-        expect(mutationSection).toContain('continue-on-error: true')
+        expect(jobAndSetup).not.toContain('continue-on-error: true')
+        expect(runStep).toContain('continue-on-error: true')
         expect(delivery).not.toContain('mutation')
     })
 
