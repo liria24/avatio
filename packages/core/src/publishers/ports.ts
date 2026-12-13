@@ -15,6 +15,7 @@ export interface PublisherRepository {
     upsertSource(snapshot: PublisherSourceSnapshot): Promise<PublisherSource>
     createChallenge(challenge: PublisherVerificationChallenge): Promise<void>
     findChallenge(id: string): Promise<PublisherChallengeDetails | null>
+    incrementChallengeFailure(id: string, userId: string): Promise<number>
     deleteChallenge(id: string, userId: string): Promise<void>
     consumeChallengeAndCreateOwnership(
         challenge: PublisherVerificationChallenge,

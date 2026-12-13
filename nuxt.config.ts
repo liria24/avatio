@@ -43,22 +43,23 @@ const baseRouteRules: Record<string, RouteRuleConfig> = {
     '/setup/edit': { redirect: '/setup/compose' },
     '/bookmarks': { redirect: '/?tab=bookmarked' },
     '/settings/shops': { redirect: '/settings/publishers' },
-    '/api/**': { cors: true },
 }
 
 const routeRules: Record<string, RouteRuleConfig> = {
     ...baseRouteRules,
     ...Object.fromEntries(
         prefixedI18nLocales.flatMap((locale) =>
-            Object.entries(baseRouteRules).map(([path, config]) => [
-                withLeadingSlash(`${locale}${path}`),
-                {
-                    ...config,
-                    ...(typeof config.redirect === 'string'
-                        ? { redirect: withLeadingSlash(`${locale}${config.redirect}`) }
-                        : {}),
-                },
-            ]),
+            Object.entries(baseRouteRules)
+                .filter(([path]) => path !== '/api' && !path.startsWith('/api/'))
+                .map(([path, config]) => [
+                    withLeadingSlash(`${locale}${path}`),
+                    {
+                        ...config,
+                        ...(typeof config.redirect === 'string'
+                            ? { redirect: withLeadingSlash(`${locale}${config.redirect}`) }
+                            : {}),
+                    },
+                ]),
         ),
     ),
 }
@@ -111,14 +112,13 @@ export default defineNuxtConfig({
         'nuxt-schema-org',
         'nuxt-og-image',
         'nuxt-seo-utils',
-        '@nuxt/hints',
         '@nuxtjs/device',
         '@nuxtjs/i18n',
         '@vueuse/nuxt',
-        '@nuxt/a11y',
-        '@nuxt/test-utils/module',
         'nuxt-files-sdk',
-        'vite-doctor/nuxt',
+        ...(process.env.NODE_ENV === 'production' && !process.env.VITEST
+            ? []
+            : ['@nuxt/hints', '@nuxt/a11y', '@nuxt/test-utils/module', 'vite-doctor/nuxt']),
         ...(process.env.VITEST ? [] : ['@vite-pwa/nuxt']),
     ],
 
@@ -205,7 +205,6 @@ export default defineNuxtConfig({
     runtimeConfig: {
         // Deliberately too short to be accepted by Better Auth; Cloudflare binding replaces it at runtime.
         betterAuthSecret: '__runtime_binding_required__',
-        cloudflare: { accountId: '', apiToken: '', host: '', siteTag: '' },
         public: { siteUrl: baseUrl, twitterAuthEnabled, emailPasswordAuthEnabled },
     },
 
@@ -407,7 +406,11 @@ export default defineNuxtConfig({
     robots: { blockNonSeoBots: true, blockAiBots: true },
     sitemap: {
         sitemaps: true,
-        exclude: ['/on-maintenance', '/admin/**'],
+        exclude: [
+            '/on-maintenance',
+            '/admin/**',
+            ...prefixedI18nLocales.flatMap((l) => [`/${l}/on-maintenance`, `/${l}/admin/**`]),
+        ],
         sources: ['/api/__sitemap__/urls'],
     },
 
@@ -443,6 +446,6 @@ export default defineNuxtConfig({
     },
 
     $production: {
-        nitro: { scheduledTasks: { '0 22 * * *': ['job:report'] } },
+        nitro: { scheduledTasks: { '0 22 * * *': ['job:report', 'job:cleanup'] } },
     },
 })

@@ -106,6 +106,8 @@ export const getGoogleSearchConsoleAccessToken = async () => {
             grant_type: 'refresh_token',
             refresh_token,
         }),
+        redirect: 'error',
+        signal: AbortSignal.timeout(5_000),
     })
     const payload: unknown = await response.json()
     const data =

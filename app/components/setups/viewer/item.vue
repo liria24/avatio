@@ -13,7 +13,7 @@ const {
 }>()
 const emit = defineEmits<{ 'report-item': [itemId: string]; 'show-points': [] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const localePath = useLocalePath()
 const item = computed(() => entry.catalogItem)
 const source = computed(() => item.value.primarySource)
@@ -45,11 +45,11 @@ const stats = computed(() =>
                 source.value.providerKey === 'github'
                     ? 'mingcute:star-line'
                     : 'mingcute:heart-line',
-            label: source.value.popularityCount.toLocaleString(),
+            label: source.value.popularityCount.toLocaleString(locale.value),
         },
         source.value?.forks != null && {
             icon: 'mingcute:git-branch-line',
-            label: source.value.forks.toLocaleString(),
+            label: source.value.forks.toLocaleString(locale.value),
         },
         source.value?.version && { icon: 'mingcute:tag-line', label: source.value.version },
     ].filter((s): s is { icon: string; label: string } => Boolean(s)),
@@ -266,7 +266,7 @@ const stats = computed(() =>
                                 <CopyableButton
                                     :value="key.value.toString()"
                                     :label="
-                                        key.value.toLocaleString(undefined, {
+                                        key.value.toLocaleString(locale, {
                                             minimumFractionDigits: 1,
                                             maximumFractionDigits: 4,
                                         })

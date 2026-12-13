@@ -29,6 +29,12 @@ describe('independent legal acceptance', () => {
         vi.stubGlobal('createError', createError)
         try {
             seedSqliteUsers(sqlite, ['user'])
+            sqlite
+                .prepare(
+                    "INSERT INTO users (id, name, username, display_username, email, last_agreed_to_terms) VALUES ('new-user', 'new-user', 'new-user', 'new-user', 'new@example.test', NULL)",
+                )
+                .run()
+            expect((await getLegalStatus(db, 'new-user', current)).needsAgreement).toBe(true)
             expect((await getLegalStatus(db, 'user', current)).needsAgreement).toBe(false)
             expect(qCount(sqlite, 'legal_acceptances')).toBe(0)
             await expect(

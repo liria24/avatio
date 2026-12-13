@@ -289,7 +289,6 @@ export const queryCatalogItems = async (
                               searchText(itemSources.displayName, query),
                               searchText(catalogItems.displayNameOverride, query),
                               searchText(publisherSources.name, query),
-                              searchText(itemSources.metadata, query),
                           )
                     : undefined,
                 input.category?.length && !input.ownerId && !input.publicAvatars

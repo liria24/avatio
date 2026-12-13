@@ -1,4 +1,4 @@
-import { index, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import { index, integer, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 import { users } from './auth'
 import { boolean, fk, now, timestamp, timestamps, uuid } from './columns'
@@ -93,6 +93,7 @@ export const publisherVerificationChallenges = snakeCase.table(
         userId: text().notNull(),
         publisherSourceId: text().notNull(),
         method: text().notNull(),
+        failedAttempts: integer().default(0).notNull(),
         expiresAt: timestamp().notNull(),
     },
     (table) => [

@@ -3,17 +3,28 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { EmptyFilter } from 'drizzle-orm/relations'
 import { z } from 'zod'
 
+const uniqueArrayFilter = z
+    .union([z.string().max(100), z.array(z.string().max(100))])
+    .transform((v) => [...new Set(Array.isArray(v) ? v : [v])])
+    .refine((v) => v.length <= 20, 'Too many filter values.')
+
 const querySchema = z.object({
-    q: z.string().optional(),
+    q: z.string().max(100).optional(),
     orderBy: z.enum(['createdAt', 'name']).optional(),
     sort: z.enum(['asc', 'desc']).optional().default('desc'),
-    username: z.string().optional(),
-    itemId: z.union([z.string(), z.array(z.string())]).optional(),
-    tag: z.union([z.string(), z.array(z.string())]).optional(),
+    username: z.string().max(64).optional(),
+    itemId: uniqueArrayFilter.optional(),
+    tag: uniqueArrayFilter.optional(),
     bookmarked: z.union([z.boolean(), z.stringbool()]).optional(),
     includePrivate: z.union([z.boolean(), z.stringbool()]).optional(),
-    page: z.coerce.number().min(1).optional().default(1),
-    limit: z.coerce.number().min(1).max(API_LIMIT_MAX).optional().default(SETUPS_API_DEFAULT_LIMIT),
+    page: z.coerce.number().int().min(1).max(1000).optional().default(1),
+    limit: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(API_LIMIT_MAX)
+        .optional()
+        .default(SETUPS_API_DEFAULT_LIMIT),
 })
 
 export default promiseEventHandler(async ({ event, db }) => {
@@ -21,6 +32,7 @@ export default promiseEventHandler(async ({ event, db }) => {
         await validateQuery(querySchema)
     const session = bookmarked || includePrivate ? await getRequestSession(event) : null
     if (bookmarked && !session) throw serverError.unauthorized()
+    if ((bookmarked || includePrivate) && session?.user.banned) throw serverError.forbidden()
 
     const effectiveOrderBy = bookmarked && !orderBy ? 'bookmarkCreatedAt' : orderBy || 'createdAt'
     const offset = (page - 1) * limit
@@ -83,7 +95,8 @@ export default promiseEventHandler(async ({ event, db }) => {
         { name: string; displayNameOverride: string | null; image: string | null }
     >()
 
-    if (setupIds.length) {
+    for (let i = 0; i < setupIds.length; i += 90) {
+        const chunk = setupIds.slice(i, i + 90)
         const avatarRows = await db
             .select({
                 setupId: setupEntries.setupId,
@@ -104,7 +117,7 @@ export default promiseEventHandler(async ({ event, db }) => {
             )
             .where(
                 and(
-                    inArray(setupEntries.setupId, setupIds),
+                    inArray(setupEntries.setupId, chunk),
                     sql`coalesce(${setupEntries.categoryOverride}, ${catalogItems.categoryOverride}, ${itemSources.mappedCategory}, 'other') = 'avatar'`,
                 ),
             )
@@ -127,6 +140,7 @@ export default promiseEventHandler(async ({ event, db }) => {
         })),
     )
 
-    if (!bookmarked && !shouldShowPrivate) applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.setups])
+    if (bookmarked === undefined && includePrivate === undefined)
+        applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.setups])
     return { data, pagination: { page, limit, hasNext, hasPrev: page > 1 } }
 })

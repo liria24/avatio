@@ -1,6 +1,5 @@
 import { defineClientAuth } from '@nuxtjs/better-auth/config'
 import {
-    adminClient,
     inferAdditionalFields,
     multiSessionClient,
     usernameClient,
@@ -15,7 +14,6 @@ const clientAdditionalFields = {
 export default defineClientAuth({
     plugins: [
         usernameClient(),
-        adminClient(),
         multiSessionClient(),
         inferAdditionalFields({ user: clientAdditionalFields }),
     ],

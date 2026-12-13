@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 import { itemCategorySchema } from '../../catalog/domain/category'
 
+export const MAX_ITEMS_PER_SETUP = 32
+
 export const setupEntryShapekeysSchema = z.object({
     name: z.string().min(1).max(64),
     value: z.number(),
@@ -55,13 +57,17 @@ export const setupComposeFormSchema = z.object({
             unsupported: z.boolean(),
             shapekeys: setupEntryShapekeysSchema.array().max(64),
         })
-        .array(),
+        .array()
+        .max(MAX_ITEMS_PER_SETUP),
     points: setupPointSchema.array().max(128),
 })
 
 export const setupDraftContentSchema = setupComposeFormSchema.extend({
     points: setupPointSchema.array().max(128).default([]),
-    imageMetadata: z.record(z.string(), setupDraftImageMetadataSchema).optional(),
+    imageMetadata: z
+        .record(z.string().max(2048), setupDraftImageMetadataSchema)
+        .refine((m) => Object.keys(m).length <= 16, 'Too many image metadata entries.')
+        .optional(),
 })
 
 export type SetupComposeForm = z.infer<typeof setupComposeFormSchema>

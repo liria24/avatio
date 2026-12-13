@@ -57,7 +57,7 @@ describe('emailInbound', () => {
         [
             'removes remote images',
             '<p>Hello</p><img src="https://tracker.example.com/pixel.png" alt="pixel"><a href="https://example.com">safe</a>',
-            '<p>Hello</p><a href="https://example.com">safe</a>',
+            '<p>Hello</p><a href="https://example.com" target="_blank" rel="noopener noreferrer">safe</a>',
             undefined,
         ],
     ])('sanitizes html body (%s)', async (_, html, expectedHtml, expectedSnippet) => {
@@ -104,10 +104,29 @@ describe('emailInbound', () => {
         },
     )
 
-    it('builds a deterministic fallback message id for duplicate handling', async () => {
-        const headers = base('No message id', ['Date: Tue, 27 Aug 2024 15:49:44 +0000'])
-        const [first, second] = await Promise.all([parse(headers, 'Body'), parse(headers, 'Body')])
+    it('builds a deterministic RFC5322 fallback message id, strips CRLF, ignores untrusted Date, and stores envelope/auth metadata', async () => {
+        const receivedAt = new Date('2026-01-01T00:00:00.000Z')
+        const makeInput = (headers: string[], body: string) => {
+            const bytes = new TextEncoder().encode(`${headers.join('\n')}\n\n${body}`)
+            const raw = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+            return parseInboundEmail({
+                from: 'bounce@spoof-envelope.example',
+                to: 'hello@avatio.me',
+                headers: new Headers({ 'authentication-results': 'mx.cloudflare.net; spf=fail' }),
+                raw,
+                rawSize: raw.byteLength,
+                receivedAt,
+            })
+        }
+        const headers = base('No message id', ['Date: Not-A-Valid-Date'])
+        const [first, second] = await Promise.all([
+            makeInput(headers, 'Body'),
+            makeInput(headers, 'Body'),
+        ])
         expect(first.messageId).toBe(second.messageId)
-        expect(first.messageId).toContain('cloudflare:sender@example.com:hello@avatio.me')
+        expect(first.messageId).toMatch(/^<fallback-[a-f0-9]{32}@avatio\.local>$/)
+        expect(first.envelopeFrom).toBe('bounce@spoof-envelope.example')
+        expect(first.authResults).toBe('mx.cloudflare.net; spf=fail')
+        expect(first.receivedAt).toEqual(receivedAt)
     })
 })

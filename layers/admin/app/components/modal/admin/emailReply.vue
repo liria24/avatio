@@ -5,10 +5,17 @@ const props = defineProps<{ email: Email }>()
 const emit = defineEmits(['close'])
 const toast = useToast()
 
+const hasSenderMismatch = computed(() =>
+    Boolean(
+        props.email.envelopeFrom &&
+        props.email.envelopeFrom.toLowerCase() !== props.email.fromAddress.toLowerCase(),
+    ),
+)
+
 const schema = z.object({
     text: z.string().trim().min(1, 'Message is required').max(10000, 'Message is too long'),
 })
-const state = reactive({ text: '' })
+const state = reactive({ text: '', confirmSpoofedSender: false })
 const sending = ref(false)
 const formId = useId()
 
@@ -23,11 +30,23 @@ const recipient = computed(() =>
 )
 
 const send = async () => {
+    if (hasSenderMismatch.value && !state.confirmSpoofedSender) {
+        toast.add({
+            title: 'Please confirm replying to mismatched sender',
+            color: 'warning',
+        })
+        return
+    }
     sending.value = true
     try {
         await $fetch(`/api/admin/emails/${props.email.id}/reply`, {
             method: 'POST',
-            body: { text: state.text },
+            body: {
+                text: state.text,
+                ...(hasSenderMismatch.value
+                    ? { confirmSpoofedSender: state.confirmSpoofedSender }
+                    : {}),
+            },
         })
         toast.add({ title: 'Reply sent', color: 'success' })
         emit('close')
@@ -43,10 +62,23 @@ const send = async () => {
     <UModal title="Reply" :ui="{ footer: 'justify-end' }">
         <template #body>
             <UForm :id="formId" :state :schema class="flex flex-col gap-4" @submit="send">
+                <UAlert
+                    v-if="hasSenderMismatch"
+                    color="warning"
+                    variant="subtle"
+                    icon="mingcute:alert-fill"
+                    title="Envelope sender differs from From header"
+                    :description="`From: ${email.fromAddress} / Envelope-From: ${email.envelopeFrom}`"
+                />
                 <div class="text-muted flex flex-col gap-1 text-sm">
                     <p class="truncate"><span class="font-medium">To:</span> {{ recipient }}</p>
                     <p class="truncate"><span class="font-medium">Subject:</span> {{ subject }}</p>
                 </div>
+                <UCheckbox
+                    v-if="hasSenderMismatch"
+                    v-model="state.confirmSpoofedSender"
+                    :label="`I confirm replying to ${email.fromAddress}`"
+                />
                 <UFormField name="text" label="Message" required>
                     <UTextarea
                         v-model="state.text"
@@ -73,6 +105,7 @@ const send = async () => {
                 type="submit"
                 :form="formId"
                 :loading="sending"
+                :disabled="hasSenderMismatch && !state.confirmSpoofedSender"
             />
         </template>
     </UModal>

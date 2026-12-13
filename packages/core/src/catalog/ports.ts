@@ -25,6 +25,7 @@ export interface ProviderAdmissionFacet {
 
 export interface ProviderAdmissionDefinition {
     match: ProviderAdmissionMatch
+    defaultDecision?: ProviderAdmissionDecision
     facets: readonly ProviderAdmissionFacet[]
 }
 

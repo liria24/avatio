@@ -30,10 +30,10 @@ const syncLink = (editor: Editor) => {
     linkUrl.value = (editor.getAttributes('link').href as string | undefined) || ''
 }
 const setLink = (editor: Editor) => {
-    if (!linkUrl.value) return
-    let chain = editor.chain().focus().extendMarkRange('link').setLink({ href: linkUrl.value })
-    if (editor.state.selection.empty)
-        chain = chain.insertContent({ type: 'text', text: linkUrl.value })
+    const trimmed = linkUrl.value.trim()
+    if (!trimmed || !isSafeHttpUrl(trimmed)) return
+    let chain = editor.chain().focus().extendMarkRange('link').setLink({ href: trimmed })
+    if (editor.state.selection.empty) chain = chain.insertContent({ type: 'text', text: trimmed })
     chain.run()
     linkOpen.value = false
 }

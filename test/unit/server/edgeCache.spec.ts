@@ -125,6 +125,16 @@ describe('edge cache policy and purge', () => {
         })
         expect(purge).toHaveBeenCalledWith({ tags: ['setup:abc', 'setups'] })
 
+        purge.mockClear()
+        await createCacheInvalidator({ purge, invalidate: vi.fn() }).invalidate({
+            collections: ['setups'],
+            setups: Array.from({ length: 30 }, (_, i) => `s-${i}`),
+        })
+        expect(purge).toHaveBeenCalledTimes(2)
+        expect(purge.mock.calls[0]?.[0]?.tags).toHaveLength(25)
+        expect(purge.mock.calls[0]?.[0]?.tags[0]).toBe('setups')
+        expect(purge.mock.calls[1]?.[0]?.tags).toHaveLength(6)
+
         const retryPurge = vi
             .fn()
             .mockRejectedValueOnce(new Error('temporary cache failure'))

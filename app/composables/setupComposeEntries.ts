@@ -69,10 +69,17 @@ export const useSetupComposeEntries = (
         return true
     }
 
-    const updateItem = (entryId: string, update: Partial<SetupComposeForm['items'][number]>) =>
+    const updateItem = (entryId: string, update: Partial<SetupComposeForm['items'][number]>) => {
+        const nextUpdate =
+            typeof update.note === 'string'
+                ? { ...update, note: update.note.slice(0, 300) }
+                : update
         setItems(
-            items.value.map((item) => (entryKey(item) === entryId ? { ...item, ...update } : item)),
+            items.value.map((item) =>
+                entryKey(item) === entryId ? { ...item, ...nextUpdate } : item,
+            ),
         )
+    }
     const removeItem = (category: ItemCategory, entryId: string) =>
         setItems(
             items.value.filter((item) => entryKey(item) !== entryId || item.category !== category),
@@ -89,10 +96,12 @@ export const useSetupComposeEntries = (
         value: number
     }) => {
         const item = findEntry(input.category, input.id)
-        if (item)
-            updateItem(input.id, {
-                shapekeys: [...item.shapekeys, { name: input.name, value: input.value }],
-            })
+        if (!item || item.shapekeys.length >= 64) return
+        const name = input.name.trim().slice(0, 64)
+        if (!name || !Number.isFinite(input.value)) return
+        updateItem(input.id, {
+            shapekeys: [...item.shapekeys, { name, value: input.value }],
+        })
     }
     const removeShapekey = (input: { category: ItemCategory; id: string; index: number }) => {
         const item = findEntry(input.category, input.id)

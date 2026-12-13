@@ -13,7 +13,15 @@ export const authSchemaOptions = {
     advanced: { database: { joins: true } },
     account: { fields: { accountId: 'providerAccountId' } },
     user: { additionalFields: authAdditionalFields },
-    plugins: [username({ minUsernameLength: 3 }), admin(), multiSession()] as const,
+    plugins: [
+        username({
+            minUsernameLength: 3,
+            maxUsernameLength: 64,
+            usernameValidator: (u) => /^[a-zA-Z0-9_-]+$/.test(u),
+        }),
+        admin(),
+        multiSession(),
+    ] as const,
     rateLimit: {
         enabled: true,
         window: RATE_LIMIT_WINDOW,

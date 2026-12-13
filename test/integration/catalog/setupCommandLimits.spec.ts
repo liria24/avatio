@@ -215,7 +215,7 @@ describe('Setup commands within D1 bind limits', () => {
         )
 
         testDb.sqlite.exec(
-            "DELETE FROM setup_image_points WHERE id = 'point-127'; INSERT INTO setups (id, user_id, name) VALUES ('foreign', 'user', 'Foreign'); INSERT INTO setup_entries (id, item_id, setup_id) VALUES ('foreign-entry', 'catalog-0', 'foreign'); INSERT INTO setup_image_points VALUES ('point-127', 'foreign', 'foreign-image', 'foreign-entry', 0.5, 0.5);",
+            "DELETE FROM setup_image_points WHERE id = 'point-127'; INSERT INTO setups (id, user_id, name) VALUES ('foreign', 'user', 'Foreign'); INSERT INTO setup_entries (id, item_id, setup_id) VALUES ('foreign-entry', 'catalog-0', 'foreign'); INSERT INTO setup_images (stable_id, setup_id, object_key, width, height) VALUES ('foreign-image', 'foreign', 'setup/user/foreign.jpg', 640, 480); INSERT INTO setup_image_points VALUES ('point-127', 'foreign', 'foreign-image', 'foreign-entry', 0.5, 0.5);",
         )
         const callsBefore = batch.mock.calls.length
         await expect(updateSetup(c, 'setup', input(1, 0, 128))).rejects.toMatchObject({

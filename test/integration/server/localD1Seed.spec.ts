@@ -56,7 +56,7 @@ it('verifies a staged seed, preserves source roles and text, and retains the pre
         ).toBe(1)
         expect(
             await proxy.env.APP_DB.prepare('SELECT count(*) FROM d1_migrations').first('count(*)'),
-        ).toBe(20)
+        ).toBe(22)
         await proxy.dispose()
         proxy = await open(join(result.backup!, 'v3'))
         expect(await proxy.env.APP_DB.prepare('SELECT id FROM catalog_items').first()).toEqual({

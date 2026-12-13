@@ -18,7 +18,7 @@ export default promiseEventHandler(async ({ event }) => {
         key.includes('\\') ||
         key.includes(':') ||
         Array.from(key).some((c) => c.charCodeAt(0) < 32) ||
-        key.endsWith('.meta.json')
+        /\.meta\.json$/i.test(key)
     )
         throw createError({ statusCode: 400, statusMessage: 'Invalid object path' })
 

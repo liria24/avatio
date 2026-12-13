@@ -46,13 +46,16 @@ const accountMenuItems = computed(() =>
                     <UInput
                         :model-value="field.value"
                         :placeholder="$t('setup.compose.namePlaceholder')"
+                        :maxlength="64"
                         autocomplete="off"
                         variant="none"
                         size="xl"
                         class="border-muted w-full border-b"
                         @blur="field.handleBlur"
                         @keydown.enter.prevent
-                        @update:model-value="field.handleChange"
+                        @update:model-value="
+                            (v) => field.handleChange(String(v ?? '').slice(0, 64))
+                        "
                     />
                 </UFormField>
             </form.Field>
@@ -65,12 +68,13 @@ const accountMenuItems = computed(() =>
                 <UTextarea
                     :model-value="field.value"
                     :placeholder="$t('setup.compose.descriptionPlaceholder')"
+                    :maxlength="512"
                     autoresize
                     :rows="5"
                     variant="soft"
                     class="w-full"
                     @blur="field.handleBlur"
-                    @update:model-value="field.handleChange"
+                    @update:model-value="(v) => field.handleChange(String(v ?? '').slice(0, 512))"
                 />
             </UFormField>
         </form.Field>

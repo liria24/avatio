@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import {
     acknowledgeSetupDraftRecovery,
+    clearAllSetupDraftRecovery,
+    clearSetupDraftRecoveryForOwner,
     deleteSetupDraftRecovery,
     loadSetupDraftRecovery,
     saveSetupDraftRecovery,
@@ -103,6 +105,32 @@ describe('setup draft local recovery', () => {
         })
         db.close()
         await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toBeNull()
+        await expect(loadSetupDraftRecovery('user-b', id)).resolves.toBeNull()
+    })
+
+    it('serializes concurrent writes and clears records scoped by owner or globally', async () => {
+        const draftA = form('first save')
+        await Promise.all([
+            saveSetupDraftRecovery({ ...rec('', 0, ownerId), content: draftA }),
+            saveSetupDraftRecovery({ ...rec('', 0, 'user-b'), content: form('user B draft') }),
+            acknowledgeSetupDraftRecovery(ownerId, id, 1, {
+                content: draftA,
+                setupId: null,
+                expectedRevision: 0,
+            }),
+        ])
+        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toBeNull()
+        await expect(loadSetupDraftRecovery('user-b', id)).resolves.toMatchObject({
+            ownerId: 'user-b',
+            content: { name: 'user B draft' },
+        })
+
+        await saveSetupDraftRecovery(rec('second A', 1, ownerId))
+        await clearSetupDraftRecoveryForOwner(ownerId)
+        await expect(loadSetupDraftRecovery(ownerId, id)).resolves.toBeNull()
+        await expect(loadSetupDraftRecovery('user-b', id)).resolves.not.toBeNull()
+
+        await clearAllSetupDraftRecovery()
         await expect(loadSetupDraftRecovery('user-b', id)).resolves.toBeNull()
     })
 })

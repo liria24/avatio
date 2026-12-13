@@ -1,9 +1,11 @@
 import {
+    applyProviderAdmission,
     syncCatalogSource,
     type CatalogRepository,
     type ItemSource,
     type ProviderSnapshot,
 } from '@avatio/core/catalog'
+import type { PublisherSourceSnapshot } from '@avatio/core/publishers'
 import { matchCatalogReference } from '@avatio/nuxt/runtime/catalog/references'
 import { and, eq, isNull } from 'drizzle-orm'
 import type { H3Event } from 'nitro/h3'
@@ -88,13 +90,15 @@ export const resolveCatalogReference = async (
     const reference = matchCatalogReference(input)
     if (!reference) {
         const knownItem = await queryCatalogItem(db, input)
-        if (knownItem) {
+        if (knownItem && knownItem.primarySource?.availability === 'available') {
             runAfterResponse(enqueueReferencedCatalogSources([knownItem.id]))
             return knownItem
         }
-        throw serverError.badRequest({ responseMessage: 'Unsupported catalog reference.' })
+        throw knownItem
+            ? sourceUnavailable()
+            : serverError.badRequest({ responseMessage: 'Unsupported catalog reference.' })
     }
-    await enforceRateLimit({ binding: 'RATE_LIMIT_ITEM_RESOLUTION', key: userId })
+    await enforceRateLimit({ binding: 'RATE_LIMIT_ITEM_RESOLUTION', key: userId, event })
     const repository = getCatalogRepository()
     let source = await repository.findSourceByExternalId(
         reference.providerKey,
@@ -111,14 +115,31 @@ export const resolveCatalogReference = async (
     const cacheInvalidator = getCacheInvalidator(event)
     let initialSnapshot: ProviderSnapshot | undefined
     if (!source) {
-        const provider = providers.get(reference.providerKey)
+        let deferredPublisher: PublisherSourceSnapshot | null = null
+        const probeRegistry = await getCatalogProviderRegistry({
+            resolvePublisherSource: async (snapshot) => {
+                deferredPublisher = snapshot
+                return 'deferred'
+            },
+        })
+        const provider = probeRegistry.get(reference.providerKey)
         if (!provider)
             throw serverError.badRequest({ responseMessage: 'Unsupported catalog provider.' })
         const resolved = await provider.fetch(reference)
         if (resolved.status === 'transient_error') throw providerTemporarilyUnavailable()
         if (resolved.status !== 'available') throw sourceUnavailable()
-        // Discover the canonical provider identity before creating an Avatio ID.
-        initialSnapshot = resolved.snapshot
+        const admitted = await applyProviderAdmission(
+            provider,
+            resolved.snapshot,
+            repository,
+            new Date(),
+        )
+        if (!admitted) throw sourceUnavailable()
+        const publisherSourceId = deferredPublisher
+            ? (await getPublisherRepository().upsertSource(deferredPublisher)).id
+            : resolved.snapshot.publisherSourceId
+        // Discover canonical identity and admit before creating Avatio/Publisher rows.
+        initialSnapshot = { ...resolved.snapshot, publisherSourceId }
         source = await repository.ensureSource(initialSnapshot.reference)
         if (source.availability === 'available')
             return finishCatalogResolution(event, db, repository, source)

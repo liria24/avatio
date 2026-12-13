@@ -9,6 +9,7 @@ const {
     values,
     editingSetupId,
     publishing,
+    resolvingConflict,
     switchingAccount,
     imageUploading,
     draft,
@@ -79,10 +80,7 @@ const onSubmit = async () => {
     const setupId = await compose.publish()
     if (!setupId) return
     publishedSetupId.value = setupId
-    if ((await publishCompleteModal.open({ setupId })) === 'continue') {
-        publishedSetupId.value = null
-        await compose.reset()
-    }
+    if ((await publishCompleteModal.open({ setupId })) === 'continue') publishedSetupId.value = null
 }
 
 onBeforeRouteLeave((_to, _from, next) => {
@@ -177,12 +175,42 @@ await compose.initialize({ draftId: q(route.query.draftId), edit: q(route.query.
                     icon="mingcute:upload-fill"
                     color="neutral"
                     :loading="publishing || switchingAccount"
-                    :disabled="imageUploading || switchingAccount"
+                    :disabled="imageUploading || switchingAccount || draft.status === 'conflict'"
                     :ui="{ leadingIcon: 'size-5' }"
                     class="rounded-full px-4 py-2.5 sm:px-12"
                 />
             </div>
         </header>
+
+        <UAlert
+            v-if="draft.status === 'conflict'"
+            color="warning"
+            variant="subtle"
+            icon="mingcute:warning-fill"
+            :title="$t('setup.compose.draftConflict.title')"
+            :description="$t('setup.compose.draftConflict.description')"
+            class="w-full"
+            data-testid="draft-conflict-alert"
+        >
+            <template #actions>
+                <UButton
+                    :label="$t('setup.compose.draftConflict.loadRemote')"
+                    size="xs"
+                    color="neutral"
+                    variant="solid"
+                    :disabled="resolvingConflict"
+                    @click="compose.resolveConflictWithRemote()"
+                />
+                <UButton
+                    :label="$t('setup.compose.draftConflict.overwriteWithLocal')"
+                    size="xs"
+                    color="warning"
+                    variant="outline"
+                    :loading="resolvingConflict"
+                    @click="compose.resolveConflictWithLocal()"
+                />
+            </template>
+        </UAlert>
 
         <main class="flex min-h-0 w-full grow flex-col gap-6 px-1">
             <USplitter

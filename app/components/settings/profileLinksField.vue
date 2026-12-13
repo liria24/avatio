@@ -10,9 +10,7 @@ const editingLink = ref('')
 const validateLink = (value: string, currentIndex = -1) => {
     const trimmed = value.trim()
     if (!trimmed) return
-    try {
-        new URL(trimmed)
-    } catch {
+    if (!isSafeHttpUrl(trimmed)) {
         toast.error(t('settings.general.toast.invalidLink'), {
             id: 'link-invalid',
             description: t('settings.general.toast.invalidLinkDescription'),

@@ -1,3 +1,5 @@
+import type { H3Event } from 'nitro/h3'
+
 type RateLimitBindingName =
     | 'RATE_LIMIT_USER_ACTION'
     | 'RATE_LIMIT_IMAGE'
@@ -11,23 +13,33 @@ interface RateLimitBinding {
 const isRateLimitBinding = (b: unknown): b is RateLimitBinding =>
     typeof b === 'object' && b !== null && 'limit' in b && typeof b.limit === 'function'
 
+const resolveCurrentEvent = (event?: H3Event): H3Event | undefined => {
+    if (event) return event
+    try {
+        return useEvent()
+    } catch {
+        return undefined
+    }
+}
+
 export const enforceRateLimit = async ({
     binding,
     key,
+    event,
 }: {
     binding: RateLimitBindingName
     key: string
+    event?: H3Event
 }) => {
-    const limiter = getRuntimeEnv()[binding]
+    const limiter = getRuntimeEnv(resolveCurrentEvent(event))[binding]
     if (!isRateLimitBinding(limiter)) {
-        if (getRuntimeEnvString('STAGE') === 'production')
-            throw serverError.internalServerError({
-                log: {
-                    tag: 'rateLimit',
-                    message: `Cloudflare Rate Limit binding ${binding} is unavailable.`,
-                },
-            })
-        return
+        if (import.meta.dev) return
+        throw serverError.internalServerError({
+            log: {
+                tag: 'rateLimit',
+                message: `Cloudflare Rate Limit binding ${binding} is unavailable.`,
+            },
+        })
     }
     if (!(await limiter.limit({ key })).success)
         throw serverError.tooManyRequests({

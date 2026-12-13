@@ -13,6 +13,20 @@ export const evaluateProviderAdmission = (
     const definition = provider.admission
     if (!definition) return true
     const signals = provider.getAdmissionSignals?.(snapshot) ?? []
+    const isDenied = definition.facets.some(({ key }) =>
+        signals.some(
+            (signal) =>
+                signal.facetKey === key &&
+                rules.some(
+                    (rule) =>
+                        rule.facetKey === key &&
+                        rule.valueKey === signal.valueKey &&
+                        rule.decision === 'deny',
+                ),
+        ),
+    )
+    if (isDenied) return false
+    if (definition.defaultDecision === 'allow') return true
     const facetMatches = definition.facets.map(({ key }) =>
         signals.some(
             (signal) =>

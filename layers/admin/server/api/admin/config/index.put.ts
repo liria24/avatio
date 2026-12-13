@@ -5,7 +5,7 @@ import { and, eq, or, sql } from 'drizzle-orm'
 const optionKey = (p: string, f: string, v: string) => JSON.stringify([p, f, v])
 
 export default promiseEventHandler(async ({ db, event }) => {
-    await requireAdminSession(event)
+    const session = await requireAdminSession(event)
     const config = await validateBody(writableAppConfigSchema, { sanitize: true })
     const [registry, existingOptions] = await Promise.all([
         getCatalogProviderRegistry(),
@@ -78,5 +78,12 @@ export default promiseEventHandler(async ({ db, event }) => {
         )
     if (rules.length) queries.push(db.insert(providerAdmissionRules).values(rules))
     await executeAppBatch(db, queries)
+    await createAuditLog(db, {
+        userId: session?.user?.id ?? null,
+        action: 'config_update',
+        targetType: 'config',
+        targetId: 'provider-admission',
+        details: JSON.stringify({ ruleCount: rules.length }),
+    })
     return readAppConfig(db, event)
 })

@@ -313,6 +313,13 @@
                 "errorNotSaved": "エラーにより下書きが保存されていません！",
                 "currentlySaved": "現在の状態は下書きに保存されています"
             },
+            "draftConflict": {
+                "title": "下書きが他のタブまたは端末の変更と競合しています",
+                "description": "競合を解消するまで自動保存と公開は一時停止されます。",
+                "loadRemote": "最新のサーバー下書きを読み込む",
+                "overwriteWithLocal": "現在の内容で上書き保存",
+                "publishBlocked": "下書きの競合を解消してから公開してください。"
+            },
             "items": {
                 "add": "アイテムを追加",
                 "remove": "アイテムを削除",

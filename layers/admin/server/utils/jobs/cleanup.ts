@@ -1,10 +1,13 @@
 import { lt } from 'drizzle-orm'
 import { createError } from 'nitro/h3'
-import { idempotencyRequests } from '~~/database/schema'
+import { idempotencyRequests, publisherVerificationChallenges } from '~~/database/schema'
 
 const cleanupLog = logger('/api/admin/job/cleanup')
 const STORAGE_CONCURRENCY = 8
 const BACKUP_PREFIX = 'backup'
+const MAX_DELETES_PER_RUN = 200
+const BACKUP_RETENTION_DAYS = 30
+
 interface ImageInfo {
     key: string
     lastModified: Date
@@ -35,12 +38,8 @@ const getStorageObjects = async (
     prefix: string,
 ): Promise<ImageInfo[]> => {
     const items: ImageInfo[] = []
-    try {
-        for await (const obj of storage.listAll({ prefix: `${prefix}/` }))
-            items.push({ key: obj.key, lastModified: new Date(obj.lastModified ?? Date.now()) })
-    } catch (error) {
-        cleanupLog.error(`Failed to get storage objects for prefix ${prefix}:`, error)
-    }
+    for await (const obj of storage.listAll({ prefix: `${prefix}/` }))
+        items.push({ key: obj.key, lastModified: new Date(obj.lastModified ?? 0) })
     return items
 }
 
@@ -51,11 +50,11 @@ const copyWithConcurrency = async (
 ) => {
     const backedUp: string[] = []
     const backupFailures: { key: string; error: string }[] = []
-    let index = 0
+    let cursor = 0
     await Promise.all(
         Array.from({ length: Math.min(STORAGE_CONCURRENCY, images.length) }, async () => {
-            while (index < images.length) {
-                const image = images[index++]!
+            while (cursor < images.length) {
+                const image = images[cursor++]!
                 try {
                     await storage.copy(image.key, `${BACKUP_PREFIX}/${backupDate}/${image.key}`)
                     backedUp.push(image.key)
@@ -72,17 +71,57 @@ const copyWithConcurrency = async (
     return { backedUp, backupFailures }
 }
 
+const collectReferencedKeys = async (db: ReturnType<typeof useDB>, baseUrl: URL) => {
+    const [setupImgs, draftImgs, userImgs] = await Promise.all([
+        db.query.setupImages.findMany({ columns: { objectKey: true } }),
+        db.query.setupDraftImages.findMany({ columns: { objectKey: true } }),
+        db.query.users.findMany({ columns: { image: true } }),
+    ])
+    const usedSetup = toStorageKeys(
+        [...setupImgs.map((i) => i.objectKey), ...draftImgs.map((i) => i.objectKey)],
+        baseUrl,
+    )
+    const usedAvatar = toStorageKeys(
+        userImgs.map((u) => u.image).filter((img): img is string => Boolean(img?.trim())),
+        baseUrl,
+    )
+    return { usedSetup, usedAvatar }
+}
+
 const formatListField = (name: string, lines: string[]) =>
     lines.length ? [{ name, value: lines.join('\n').slice(0, 1024), inline: false }] : []
 
-export const runCleanupJob = async ({ dryRun = false }: { dryRun?: boolean } = {}) => {
+export const runCleanupJob = async ({
+    dryRun = false,
+    actorUserId = null,
+}: {
+    dryRun?: boolean
+    actorUserId?: string | null
+} = {}) => {
     const stageConfig = getRuntimeStageConfig()
     const stage = stageConfig.production ? 'production' : 'development'
     if (!dryRun && !import.meta.dev && !stageConfig.features.cleanup)
         throw createError({ statusCode: 403, message: 'Development cleanup is dry-run only.' })
 
-    const thresholdDate = new Date(Date.now() - 24 * 60 * 60 * 1000)
+    const now = new Date()
+    const thresholdDate = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+    const backupExpiryDate = new Date(now.getTime() - BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000)
     const db = useDB()
+
+    // Layer 1: Independent DB TTL cleanup runs even if storage is unavailable.
+    if (!dryRun) {
+        await Promise.all([
+            db
+                .delete(idempotencyRequests)
+                .where(lt(idempotencyRequests.expiresAt, now))
+                .catch((error) => cleanupLog.warn('Idempotency TTL cleanup failed:', error)),
+            db
+                .delete(publisherVerificationChallenges)
+                .where(lt(publisherVerificationChallenges.expiresAt, now))
+                .catch((error) => cleanupLog.warn('Challenge TTL cleanup failed:', error)),
+        ])
+    }
+
     const initStorage = async () => {
         try {
             const s = useServerFiles()
@@ -92,9 +131,6 @@ export const runCleanupJob = async ({ dryRun = false }: { dryRun?: boolean } = {
         }
     }
     const resolved = await initStorage()
-
-    if (!dryRun)
-        await db.delete(idempotencyRequests).where(lt(idempotencyRequests.expiresAt, new Date()))
     if (!resolved) {
         const message = 'Storage public base URL is unavailable. Cleanup skipped.'
         cleanupLog.error(message)
@@ -127,32 +163,66 @@ export const runCleanupJob = async ({ dryRun = false }: { dryRun?: boolean } = {
     }
     const { storage, baseUrl } = resolved
 
-    const [setupImgs, draftImgs, userImgs, allSetup, allAvatar] = await Promise.all([
-        db.query.setupImages.findMany({ columns: { objectKey: true } }),
-        db.query.setupDraftImages.findMany({ columns: { objectKey: true } }),
-        db.query.users.findMany({ columns: { image: true } }),
-        getStorageObjects(storage, 'setup'),
-        getStorageObjects(storage, 'avatar'),
-    ])
-    const usedSetup = toStorageKeys(
-        [...setupImgs.map((i) => i.objectKey), ...draftImgs.map((i) => i.objectKey)],
-        baseUrl,
-    )
-    const usedAvatar = toStorageKeys(
-        userImgs.map((u) => u.image).filter((img): img is string => Boolean(img?.trim())),
-        baseUrl,
-    )
-    cleanupLog.info('Used setup image keys from DB:', Array.from(usedSetup))
-    cleanupLog.info('Used user image keys from DB:', Array.from(usedAvatar))
+    // Layer 2: Abort R2 cleanup completely if storage listing fails.
+    let allSetup: ImageInfo[]
+    let allAvatar: ImageInfo[]
+    try {
+        ;[allSetup, allAvatar] = await Promise.all([
+            getStorageObjects(storage, 'setup'),
+            getStorageObjects(storage, 'avatar'),
+        ])
+    } catch (error) {
+        const message = 'Storage listing failed. Cleanup aborted.'
+        cleanupLog.error(message, error)
+        return dryRun
+            ? {
+                  success: false,
+                  dryRun: true,
+                  message,
+                  data: {
+                      candidates: [],
+                      wouldDelete: [],
+                      wouldBackupTo: [],
+                      totalWouldProcess: 0,
+                  },
+              }
+            : {
+                  success: false,
+                  message,
+                  data: {
+                      candidates: [],
+                      backedUp: [],
+                      backupFailed: [],
+                      backupFailures: [],
+                      skippedBecauseBackupFailed: [],
+                      successfulDeletes: [],
+                      failedDeletes: [],
+                      totalProcessed: 0,
+                  },
+              }
+    }
+
+    const { usedSetup, usedAvatar } = await collectReferencedKeys(db, baseUrl)
+    // Layer 6: Log summary counts without dumping full key lists.
+    cleanupLog.info('Cleanup inventory summary:', {
+        usedSetupCount: usedSetup.size,
+        usedAvatarCount: usedAvatar.size,
+        storageSetupCount: allSetup.length,
+        storageAvatarCount: allAvatar.length,
+    })
 
     const stale = (objs: ImageInfo[], used: Set<string>) =>
         objs.filter((i) => !used.has(i.key) && i.lastModified < thresholdDate)
-    const allImages = [...stale(allSetup, usedSetup), ...stale(allAvatar, usedAvatar)]
+    const totalStale = [...stale(allSetup, usedSetup), ...stale(allAvatar, usedAvatar)].sort(
+        (a, b) => a.lastModified.getTime() - b.lastModified.getTime(),
+    )
+    // Layer 3: Cap deletions per run.
+    const allImages = totalStale.slice(0, MAX_DELETES_PER_RUN)
     const candidates = allImages.map((i) => i.key)
-    const today = new Date().toISOString().slice(0, 10)
+    const today = now.toISOString().slice(0, 10)
 
     if (dryRun) {
-        cleanupLog.info(`[DRY RUN] Would delete ${allImages.length} image(s):`, candidates)
+        cleanupLog.info(`[DRY RUN] Would delete ${allImages.length} image(s)`)
         return {
             success: true,
             dryRun: true,
@@ -162,15 +232,24 @@ export const runCleanupJob = async ({ dryRun = false }: { dryRun?: boolean } = {
                 wouldDelete: candidates,
                 wouldBackupTo: candidates.map((k) => `${BACKUP_PREFIX}/${today}/${k}`),
                 totalWouldProcess: allImages.length,
+                truncated: totalStale.length > MAX_DELETES_PER_RUN,
             },
         }
     }
 
     const { backedUp, backupFailures } = await copyWithConcurrency(storage, allImages, today)
     const backedUpSet = new Set(backedUp)
-    const toDelete = allImages.filter((i) => backedUpSet.has(i.key))
+
+    // Layer 4: Re-verify DB references immediately prior to deleting backed-up keys.
+    const freshRefs = allImages.length ? await collectReferencedKeys(db, baseUrl) : null
+    const toDelete = allImages.filter(
+        (i) =>
+            backedUpSet.has(i.key) &&
+            !freshRefs?.usedSetup.has(i.key) &&
+            !freshRefs?.usedAvatar.has(i.key),
+    )
     const backupFailed = backupFailures.map((f) => f.key)
-    for (const img of toDelete) cleanupLog.info('Deleting image from storage:', img.key)
+    cleanupLog.info('Deleting confirmed stale images:', toDelete.length)
 
     const deleteResults = toDelete.length
         ? await storage.delete(
@@ -182,6 +261,32 @@ export const runCleanupJob = async ({ dryRun = false }: { dryRun?: boolean } = {
         cleanupLog.error('Failed to delete image:', key, error)
         return { key, error: error.message || 'Unknown error' }
     })
+
+    // Layer 5: Retain backup/ objects for 30 days and GC expired backups (subject to cap).
+    let expiredBackupsDeleted = 0
+    try {
+        const backupObjects = await getStorageObjects(storage, BACKUP_PREFIX)
+        const expiredKeys = backupObjects
+            .filter((obj) => {
+                if (obj.lastModified < backupExpiryDate) return true
+                const datePart = obj.key.slice(BACKUP_PREFIX.length + 1).split('/')[0]
+                if (datePart && /^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+                    const parsed = Date.parse(`${datePart}T00:00:00.000Z`)
+                    return Number.isFinite(parsed) && parsed < backupExpiryDate.getTime()
+                }
+                return false
+            })
+            .slice(0, MAX_DELETES_PER_RUN)
+            .map((obj) => obj.key)
+        if (expiredKeys.length) {
+            const gcResult = await storage.delete(expiredKeys, {
+                concurrency: STORAGE_CONCURRENCY,
+            })
+            expiredBackupsDeleted = gcResult.results.length
+        }
+    } catch (error) {
+        cleanupLog.warn('Backup retention GC skipped:', error)
+    }
 
     const message = 'Cleanup completed.'
     if (allImages.length > 0)
@@ -220,6 +325,19 @@ export const runCleanupJob = async ({ dryRun = false }: { dryRun?: boolean } = {
             ],
         }).catch((error) => cleanupLog.error('Failed to send Discord notification:', error))
 
+    await createAuditLog(db, {
+        userId: actorUserId,
+        action: 'cleanup',
+        targetType: 'image',
+        details: JSON.stringify({
+            totalProcessed: allImages.length,
+            backedUp: backedUp.length,
+            deleted: deleteResults.results.length,
+            failed: failedDeletes.length,
+            expiredBackupsDeleted,
+        }),
+    })
+
     return {
         success: true,
         message,
@@ -232,6 +350,8 @@ export const runCleanupJob = async ({ dryRun = false }: { dryRun?: boolean } = {
             successfulDeletes: deleteResults.results,
             failedDeletes,
             totalProcessed: allImages.length,
+            expiredBackupsDeleted,
+            truncated: totalStale.length > MAX_DELETES_PER_RUN,
         },
     }
 }

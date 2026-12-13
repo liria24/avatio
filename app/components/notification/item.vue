@@ -4,9 +4,13 @@ import type { Notification } from '#imports'
 const { notification } = defineProps<{ notification: Serialized<Notification> }>()
 defineEmits(['click', 'read', 'unread'])
 const { locale } = useI18n()
-const { markAsRead, markAsUnread, open: openNotification } = useNotifications()
+const { markAsRead, markAsUnread } = useNotifications()
 const { labels, href } = useNotificationAttributes(notification.type, notification.payload)
-const to = computed(() => href || notification.actionUrl)
+const to = computed(() => {
+    const raw = href || notification.actionUrl
+    return raw && isSafeInternalRedirect(raw) ? raw : null
+})
+const onOpen = () => void markAsRead(notification.id).catch(() => undefined)
 const readLabel = computed(() =>
     !notification.readAt ? 'notifications.markAsRead' : 'notifications.markAsUnread',
 )
@@ -16,11 +20,11 @@ const readLabel = computed(() =>
     <div class="hover:bg-muted flex flex-col items-start gap-2 rounded-lg p-2">
         <div class="flex w-full items-start gap-2">
             <NuxtLink
-                :to="to || undefined"
+                :to="to ? $localePath({ path: to }) : undefined"
                 :data-unread="!notification.readAt"
                 tabindex="0"
                 class="text-muted data-[unread=true]:text-toned sentence grow px-1 text-left text-sm"
-                @click="markAsRead(notification.id)"
+                @click="onOpen"
             >
                 {{ labels.title }}
             </NuxtLink>
@@ -63,7 +67,7 @@ const readLabel = computed(() =>
                 icon="mingcute:arrow-right-line"
                 variant="outline"
                 size="xs"
-                @click="openNotification(notification.id, to)"
+                @click="onOpen"
             />
         </div>
     </div>

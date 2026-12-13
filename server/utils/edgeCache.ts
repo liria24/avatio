@@ -48,9 +48,15 @@ export const getDocumentCacheHeaders = (
     pathname: string,
     statusCode: number,
     cookieHeader?: string | null,
+    authorizationHeader?: string | null,
+    setCookieHeader?: string | null,
 ) => {
     const tags = getPublicDocumentCacheTags(pathname)
-    return statusCode !== 200 || !tags || hasBetterAuthSessionCookie(cookieHeader)
+    return statusCode !== 200 ||
+        !tags ||
+        hasBetterAuthSessionCookie(cookieHeader) ||
+        Boolean(authorizationHeader?.trim()) ||
+        Boolean(setCookieHeader?.trim())
         ? { 'Cache-Control': NO_STORE_CACHE_CONTROL }
         : getPublicEdgeCacheHeaders(tags, true)
 }

@@ -18,6 +18,10 @@ describe('eventHandler, banned-user policy, and rollout helpers', () => {
         vi.stubGlobal('createError', createError)
         vi.stubGlobal('useDB', () => db)
         vi.stubGlobal('isDatabaseUniqueConflict', (error: unknown) => error === 'unique')
+        vi.stubGlobal(
+            'assertLegalAgreement',
+            vi.fn(async () => undefined),
+        )
     })
     afterEach(() => {
         vi.unstubAllGlobals()
@@ -85,9 +89,31 @@ describe('eventHandler, banned-user policy, and rollout helpers', () => {
         await expect(
             sessionEventHandler(() => 'ok', { rejectBannedUser: true })(event),
         ).rejects.toMatchObject({ statusCode: 403 })
+        await expect(authedSessionEventHandler(() => 'ok')(event)).rejects.toMatchObject({
+            statusCode: 403,
+        })
         await expect(
-            authedSessionEventHandler(() => 'ok', { rejectBannedUser: true })(event),
-        ).rejects.toMatchObject({ statusCode: 403 })
+            authedSessionEventHandler(() => 'ok', {
+                rejectBannedUser: false,
+                requireLegalAgreement: false,
+            })(event),
+        ).resolves.toBe('ok')
+
+        const activeUser = { user: { id: 'u2', role: 'user', banned: false } }
+        vi.stubGlobal('requireUserSession', async () => activeUser)
+        const legalCheck = vi
+            .fn()
+            .mockRejectedValueOnce(createError({ statusCode: 403, message: 'Agreement required' }))
+            .mockResolvedValue(undefined)
+        vi.stubGlobal('assertLegalAgreement', legalCheck)
+        await expect(authedSessionEventHandler(() => 'ok')(event)).rejects.toMatchObject({
+            statusCode: 403,
+        })
+        expect(legalCheck).toHaveBeenCalledWith(event, db, 'u2')
+        await expect(
+            authedSessionEventHandler(() => 'ok', { requireLegalAgreement: false })(event),
+        ).resolves.toBe('ok')
+        expect(legalCheck).toHaveBeenCalledTimes(1)
     })
 
     it('evaluates setup item points rollout against runtime feature flags', async () => {
