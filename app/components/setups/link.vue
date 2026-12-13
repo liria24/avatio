@@ -4,7 +4,7 @@ const { setup, index } = defineProps<{
     index: number
 }>()
 
-const { locale, t } = useI18n()
+const { t } = useI18n()
 const setupPath = useSetupPath()
 const avatar = computed(() => setup.avatar ?? null)
 const avatarName = computed(() =>
@@ -31,11 +31,7 @@ const dominantColor = computed(() => firstImage.value?.themeColors?.[0] || '')
         "
         :style="dominantColor ? { '--dominant-color': dominantColor } : undefined"
     >
-        <div
-            v-if="hasImages"
-            class="relative w-full rounded-lg"
-            :style="{ backgroundColor: dominantColor || undefined }"
-        >
+        <div v-if="hasImages" class="relative w-full overflow-hidden rounded-lg">
             <SetupsImage
                 :src="firstImage!.url"
                 :alt="setup.name"
@@ -47,7 +43,7 @@ const dominantColor = computed(() => firstImage.value?.themeColors?.[0] || '')
                 format="avif"
                 quality="80"
                 fit="cover"
-                class="block h-auto max-h-64 w-full rounded-lg object-cover [clip-path:inset(0_round_var(--radius-lg))] sm:max-h-105"
+                class="block h-auto max-h-64 w-full rounded-lg object-cover sm:max-h-105"
             />
             <div
                 class="gradient-overlay absolute inset-0 flex flex-col items-start justify-end gap-1 rounded-lg p-2 opacity-0 transition duration-100 ease-in-out group-hover:opacity-100 group-hover:delay-0 group-focus:delay-0"
@@ -78,7 +74,7 @@ const dominantColor = computed(() => firstImage.value?.themeColors?.[0] || '')
                     :height="88"
                     format="avif"
                     loading="lazy"
-                    class="aspect-square size-14 shrink-0 rounded-lg object-cover [clip-path:inset(0_round_var(--radius-lg))] md:size-20"
+                    class="aspect-square size-14 shrink-0 rounded-lg object-cover md:size-20"
                 />
                 <div
                     v-else
@@ -88,42 +84,31 @@ const dominantColor = computed(() => firstImage.value?.themeColors?.[0] || '')
                 </div>
             </UTooltip>
 
-            <div class="flex w-full flex-col items-start justify-center gap-2 pl-0.5">
+            <div class="flex min-w-0 flex-1 flex-col items-start justify-center gap-2 pl-0.5">
                 <span
                     class="md:text-md text-toned sentence line-clamp-2 hidden text-sm font-medium group-data-[has-images=false]:inline"
                     >{{ setup.name }}</span
                 >
-                <div class="flex items-center gap-2">
+                <div class="flex w-full min-w-0 items-center gap-1.5">
                     <PopoverUser :user="setup.user">
-                        <UAvatar
-                            :src="setup.user.image || undefined"
-                            :alt="setup.user.name"
-                            icon="mingcute:user-3-fill"
-                            aria-hidden="true"
-                            size="2xs"
-                        />
+                        <span class="flex min-w-0 items-center gap-1.5">
+                            <UAvatar
+                                :src="setup.user.image || undefined"
+                                :alt="setup.user.name"
+                                icon="mingcute:user-3-fill"
+                                aria-hidden="true"
+                                size="2xs"
+                                class="shrink-0"
+                            />
+                            <span class="text-muted truncate text-xs">{{ setup.user.name }}</span>
+                        </span>
                     </PopoverUser>
-                    <UTooltip :delay-duration="100">
-                        <NuxtTime
-                            :datetime="setup.createdAt"
-                            relative
-                            :locale
-                            class="text-muted text-xs whitespace-nowrap"
-                        />
-                        <template #content
-                            ><NuxtTime
-                                :datetime="setup.createdAt"
-                                date-style="medium"
-                                time-style="short"
-                                :locale
-                        /></template>
-                    </UTooltip>
                     <UTooltip
                         v-if="!setup.public"
                         :text="$t('setup.viewer.limitedPublic')"
                         :delay-duration="100"
                     >
-                        <Icon name="mingcute:lock-fill" size="14" class="text-muted" />
+                        <Icon name="mingcute:lock-fill" size="14" class="text-muted shrink-0" />
                     </UTooltip>
                 </div>
             </div>
