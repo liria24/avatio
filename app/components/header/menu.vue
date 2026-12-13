@@ -96,7 +96,17 @@ const items = computed(() => [
         {
             label: t('header.menu.logout'),
             icon: 'mingcute:open-door-fill',
-            onSelect: () => signOut({ onSuccess: () => reloadNuxtApp() }),
+            onSelect: async () => {
+                const currentUserId = user.value?.id
+                await signOut({
+                    onSuccess: async () => {
+                        if (currentUserId)
+                            await clearSetupDraftRecoveryForOwner(currentUserId).catch(() => null)
+                        clearNuxtData()
+                        reloadNuxtApp({ force: true })
+                    },
+                })
+            },
         },
     ],
 ])

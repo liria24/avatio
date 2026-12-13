@@ -180,4 +180,65 @@ describe('publisher verification', () => {
         )
         await expect(adapter.verify({ target: target!, code: 'wrong' })).resolves.toBe(false)
     })
+
+    it('uses avatio-verify- prefix, preserves source metadata, and locks out after 5 failed attempts', async () => {
+        ctx.sqlite.exec(`
+            INSERT INTO publishers (id) VALUES ('pub-existing');
+            INSERT INTO publisher_sources (id, publisher_id, provider_key, external_id, canonical_url, name, metadata)
+            VALUES ('ps-existing', 'pub-existing', 'first', 'same-id', 'https://first.example/old', 'Old', '{"kept":true}');
+        `)
+        const providers = registry()
+        const now = new Date('2026-08-30T00:00:00Z')
+        const created = await createPublisherVerificationChallenge({
+            userId: 'user',
+            url: new URL('https://first.example/item'),
+            repository,
+            providers,
+            now,
+        })
+        expect(created.code).toMatch(/^avatio-verify-[a-f0-9]{32}$/)
+        const storedSource = await repository.upsertSource({
+            providerKey: 'first',
+            externalId: 'same-id',
+            canonicalUrl: 'https://first.example/item',
+            name: 'Updated',
+            image: null,
+            providerVerified: false,
+            metadata: {},
+        })
+        expect(storedSource.metadata).toEqual({ kept: true })
+
+        for (let i = 0; i < 4; i++) {
+            await expect(
+                verifyPublisherVerificationChallenge({
+                    id: created.id,
+                    userId: 'user',
+                    url: new URL('https://first.example/item?proof=wrong'),
+                    repository,
+                    providers,
+                    now,
+                }),
+            ).rejects.toMatchObject({ code: 'proof-not-found' })
+        }
+        await expect(
+            verifyPublisherVerificationChallenge({
+                id: created.id,
+                userId: 'user',
+                url: new URL('https://first.example/item?proof=wrong'),
+                repository,
+                providers,
+                now,
+            }),
+        ).rejects.toMatchObject({ code: 'proof-not-found' })
+        await expect(
+            verifyPublisherVerificationChallenge({
+                id: created.id,
+                userId: 'user',
+                url: new URL(`https://first.example/item?proof=${created.code}`),
+                repository,
+                providers,
+                now,
+            }),
+        ).rejects.toMatchObject({ code: 'challenge-not-found' })
+    })
 })

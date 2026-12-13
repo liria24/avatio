@@ -15,5 +15,5 @@ export default authedSessionEventHandler(
         const { locale } = await validateQuery(querySchema)
         return getLegalStatus(db, session.user.id, await getCurrentLegalDocuments(event, locale))
     },
-    { rejectBannedUser: true },
+    { rejectBannedUser: true, requireLegalAgreement: false },
 )

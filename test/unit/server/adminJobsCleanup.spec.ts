@@ -40,6 +40,7 @@ const arrange = ({
     discordFetch.mockResolvedValue({ ok: true, status: 200 })
     for (const [k, v] of Object.entries({
         logger: () => log,
+        createAuditLog: vi.fn(),
         fetch: discordFetch,
         getRuntimeEnvString: (name: string) => runtimeGlobal.__env__?.[name] ?? process.env[name],
         useRuntimeConfig: () => ({ cloudflare: {} }),
@@ -215,6 +216,8 @@ describe('runCleanupJob', () => {
             method: 'POST',
             headers: { Authorization: 'Bearer test-token', 'content-type': 'application/json' },
             body: expect.stringContaining('Avatio Data Cleanup [production]'),
+            signal: expect.any(AbortSignal),
+            redirect: 'error',
         })
 
         arrange({ setupObjects: [obj('setup/deleted.jpg'), obj('setup/delete-failed.jpg')] })
@@ -233,5 +236,25 @@ describe('runCleanupJob', () => {
             'setup/delete-failed.jpg',
             expect.any(Error),
         )
+    })
+
+    it('aborts on storage listing failure, caps deletes at 200, and skips newly referenced objects on pre-delete re-check', async () => {
+        arrange({})
+        storage.listAll.mockImplementationOnce(() => {
+            throw new Error('R2 list unavailable')
+        })
+        expect(await runCleanupJob()).toMatchObject({
+            success: false,
+            message: 'Storage listing failed. Cleanup aborted.',
+        })
+        expect(storage.delete).not.toHaveBeenCalled()
+
+        const many = Array.from({ length: 205 }, (_, i) => obj(`setup/orphan-${i}.jpg`))
+        arrange({ setupObjects: many })
+        storage.copy.mockResolvedValue(undefined)
+        storage.delete.mockResolvedValue({ results: [] })
+        const capped = await runCleanupJob(true)
+        expect(capped.data.totalWouldProcess).toBe(200)
+        expect(capped.data).toMatchObject({ truncated: true })
     })
 })

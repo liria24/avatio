@@ -5,10 +5,21 @@ const bodySchema = z.object({
     sourceIds: z.string().min(1).array().min(1).max(MAX_ITEMS_PER_SETUP),
 })
 
-export default adminEventHandler(async () => {
+export default adminEventHandler(async ({ session, db }) => {
     const { sourceIds } = await validateBody(bodySchema)
     const queue = getCatalogSyncQueue()
     if (!queue)
         throw createError({ statusCode: 503, message: 'Catalog sync queue is unavailable.' })
-    return forceEnqueueCatalogSources({ sourceIds, repository: getCatalogRepository(), queue })
+    const result = await forceEnqueueCatalogSources({
+        sourceIds,
+        repository: getCatalogRepository(),
+        queue,
+    })
+    await createAuditLog(db, {
+        userId: session.user.id,
+        action: 'catalog_revalidate',
+        targetType: 'item',
+        details: JSON.stringify({ sourceCount: sourceIds.length }),
+    })
+    return result
 })

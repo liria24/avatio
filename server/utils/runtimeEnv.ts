@@ -5,6 +5,7 @@ import type { AvatioWorkerEnv } from '../types/cloudflare'
 
 type RuntimeEnv = Partial<AvatioWorkerEnv>
 type CloudflareEvent = H3Event & {
+    req?: { runtime?: { cloudflare?: { env?: RuntimeEnv } } }
     runtime?: { cloudflare?: { env?: RuntimeEnv } }
     context?: { cloudflare?: { env?: RuntimeEnv } }
 }
@@ -16,6 +17,7 @@ export const getRuntimeEnv = (event?: H3Event): RuntimeEnv => {
     if (import.meta.prerender) return {}
     const cfEvent = event as CloudflareEvent | undefined
     return (
+        cfEvent?.req?.runtime?.cloudflare?.env ??
         cfEvent?.runtime?.cloudflare?.env ??
         cfEvent?.context?.cloudflare?.env ??
         getGlobalRuntimeEnv() ??

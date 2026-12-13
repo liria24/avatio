@@ -33,7 +33,7 @@ const { data, error, refresh, status } = await useFetch<AdminInsightsResponse>(
 )
 
 const fmt = (v: number | null | undefined, opts?: Intl.NumberFormatOptions) =>
-    v == null ? '—' : new Intl.NumberFormat(undefined, opts).format(v)
+    v == null ? '—' : new Intl.NumberFormat('en-US', opts).format(v)
 const spark = (result: MetricResult, key: string, w = 320, h = 72) => {
     const vals = (result.rows ?? []).map((r) => r.values[key] ?? 0)
     if (vals.length < 2) return null

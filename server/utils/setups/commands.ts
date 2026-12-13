@@ -12,6 +12,7 @@ import {
     setupImages,
     setups,
     setupTags,
+    users,
 } from '~~/database/schema'
 
 import { createSetupPointStatements, updateSetupPointStatements } from './itemPoints'
@@ -58,18 +59,34 @@ const prepareEntries = async (
     db: ReturnType<typeof useDB>,
     setupId: string,
     input: Pick<CreateSetupInput, 'items'>,
+    isCreate: boolean,
 ) => {
     const itemIds = [...new Set(input.items.map((item) => item.itemId))]
     if (itemIds.length !== input.items.length)
         throw serverError.badRequest({ responseMessage: 'Duplicate CatalogItem ID.' })
-    const found = itemIds.length
-        ? await db
-              .select({ id: catalogItems.id })
-              .from(catalogItems)
-              .where(inArray(catalogItems.id, itemIds))
-        : []
+    const clientEntryIds = input.items.flatMap((i) => (i.id ? [i.id] : []))
+    if (clientEntryIds.length && new Set(clientEntryIds).size !== clientEntryIds.length)
+        throw serverError.badRequest({ responseMessage: 'Duplicate SetupEntry ID.' })
+
+    const [found, existingClientEntries] = await Promise.all([
+        itemIds.length
+            ? db
+                  .select({ id: catalogItems.id })
+                  .from(catalogItems)
+                  .where(inArray(catalogItems.id, itemIds))
+            : Promise.resolve([]),
+        isCreate && clientEntryIds.length
+            ? db
+                  .select({ id: setupEntries.id })
+                  .from(setupEntries)
+                  .where(inArray(setupEntries.id, clientEntryIds))
+            : Promise.resolve([]),
+    ])
     if (found.length !== itemIds.length)
         throw serverError.badRequest({ responseMessage: 'Unknown CatalogItem ID.' })
+    if (existingClientEntries.length)
+        throw serverError.badRequest({ responseMessage: 'SetupEntry ID already exists.' })
+
     const entries = input.items.map((item, position) => ({
         id: item.id ?? nanoid(12),
         setupId,
@@ -85,6 +102,36 @@ const prepareEntries = async (
         (item.shapekeys ?? []).map((s) => ({ setupEntryId: entries[i]!.id, ...s })),
     )
     return { entries, shapekeys }
+}
+
+const normalizeTags = (tags?: CreateSetupInput['tags']) =>
+    tags === undefined
+        ? undefined
+        : [...new Set(tags.map((t) => t.tag.trim()).filter(Boolean))].map((tag) => ({ tag }))
+
+const prepareCoauthors = async (
+    db: ReturnType<typeof useDB>,
+    ownerUserId: string,
+    coauthors?: CreateSetupInput['coauthors'],
+) => {
+    if (coauthors === undefined) return undefined
+    const unique = Array.from(new Map(coauthors.map((c) => [c.userId, c])).values())
+    if (unique.some((c) => c.userId === ownerUserId))
+        throw serverError.badRequest({ responseMessage: 'You cannot add yourself as a coauthor.' })
+    if (unique.length) {
+        const found = await db
+            .select({ id: users.id, banned: users.banned })
+            .from(users)
+            .where(
+                inArray(
+                    users.id,
+                    unique.map((c) => c.userId),
+                ),
+            )
+        if (found.length !== unique.length || found.some((u) => u.banned))
+            throw serverError.badRequest({ responseMessage: 'Invalid or banned coauthor.' })
+    }
+    return unique
 }
 
 const pushTagsAndCoauthors = (
@@ -122,14 +169,16 @@ export const createSetup = async (
     idempotency: IdempotencyClaim,
 ): Promise<Setup> => {
     const { db, user } = context
-    const [imageData, { entries, shapekeys }] = await Promise.all([
+    const [imageData, { entries, shapekeys }, coauthors] = await Promise.all([
         resolveSetupImageData(db, {
             userId: user.id,
             images: input.images,
             imageMetadata: input.imageMetadata,
         }),
-        prepareEntries(db, setupId, input),
+        prepareEntries(db, setupId, input, true),
+        prepareCoauthors(db, user.id, input.coauthors),
     ])
+    const tags = normalizeTags(input.tags)
     const queries: BatchItem<'sqlite'>[] = [
         db.insert(setups).values({
             id: setupId,
@@ -153,7 +202,7 @@ export const createSetup = async (
             imageData.map((i) => i.stableId),
         ),
     )
-    pushTagsAndCoauthors(queries, db, setupId, input, false)
+    pushTagsAndCoauthors(queries, db, setupId, { tags, coauthors }, false)
     queries.push(completeIdempotencyRequest(db, idempotency, { id: setupId }))
 
     await executeAppBatch(db, queries)
@@ -176,8 +225,7 @@ export const updateSetup = async (
         .from(setups)
         .where(eq(setups.id, id))
         .limit(1)
-    if (!existing) throw serverError.notFound()
-    if (existing.userId !== user.id) throw serverError.forbidden()
+    if (!existing || existing.userId !== user.id) throw serverError.notFound()
 
     const updateData: Partial<
         Pick<typeof setups.$inferInsert, 'public' | 'name' | 'description' | 'updatedAt'>
@@ -193,7 +241,7 @@ export const updateSetup = async (
         input.coauthors !== undefined ||
         input.points !== undefined
 
-    const [imageData, { entries, shapekeys }] = await Promise.all([
+    const [imageData, { entries, shapekeys }, coauthors] = await Promise.all([
         input.images === undefined
             ? Promise.resolve(undefined)
             : resolveSetupImageData(db, {
@@ -202,15 +250,29 @@ export const updateSetup = async (
                   images: input.images,
                   imageMetadata: input.imageMetadata,
               }),
-        prepareEntries(db, id, input),
+        prepareEntries(db, id, input, false),
+        prepareCoauthors(db, user.id, input.coauthors),
     ])
+    const tags = normalizeTags(input.tags)
     const entryIds = entries.map((e) => e.id)
     const claimedEntries = await db
-        .select({ id: setupEntries.id, setupId: setupEntries.setupId })
+        .select({
+            id: setupEntries.id,
+            setupId: setupEntries.setupId,
+            itemId: setupEntries.itemId,
+        })
         .from(setupEntries)
         .where(inArray(setupEntries.id, entryIds))
     if (claimedEntries.some(({ setupId }) => setupId !== id))
         throw serverError.badRequest({ responseMessage: 'SetupEntry ID belongs to another setup.' })
+    const claimedById = new Map(claimedEntries.map((e) => [e.id, e]))
+    if (
+        entries.some((entry) => {
+            const prev = claimedById.get(entry.id)
+            return prev !== undefined && prev.itemId !== entry.itemId
+        })
+    )
+        throw serverError.badRequest({ responseMessage: 'SetupEntry itemId cannot be changed.' })
     const pointStatements = await updateSetupPointStatements(
         db,
         id,
@@ -282,7 +344,7 @@ export const updateSetup = async (
             )
     }
     queries.push(...pointStatements)
-    pushTagsAndCoauthors(queries, db, id, input, true)
+    pushTagsAndCoauthors(queries, db, id, { tags, coauthors }, true)
 
     const [updatedRows] = await executeAppBatch(db, queries)
     if (!(updatedRows as { id: string }[] | undefined)?.[0]) throw serverError.notFound()

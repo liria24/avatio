@@ -9,7 +9,10 @@ const signUpEmail = useSignUp('email')
 const route = useRoute()
 const register = ref(false)
 const { public: publicConfig } = useRuntimeConfig()
-const targetUrl = computed(() => callbackURL || route.path)
+const targetUrl = computed(() => {
+    const raw = callbackURL || route.path
+    return isSafeInternalRedirect(raw) ? raw : '/'
+})
 
 const emailLoginSchema = z.object({
     email: z.email('Invalid email'),

@@ -6,12 +6,13 @@ import { z } from 'zod'
 import { locales } from '~~/database/schema'
 
 const query = z.object({
-    q: z.string().optional(),
+    q: z.string().max(100).optional(),
     sort: z.enum(['asc', 'desc']).optional().default('desc'),
     userId: z.string().nullable().optional(),
-    page: z.coerce.number().min(1).optional().default(1),
+    page: z.coerce.number().int().min(1).max(1000).optional().default(1),
     limit: z.coerce
         .number()
+        .int()
         .min(1)
         .max(API_LIMIT_MAX)
         .optional()

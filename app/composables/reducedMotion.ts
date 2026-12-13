@@ -1,1 +1,1 @@
-export const useSharedReducedMotion = createSharedComposable(usePreferredReducedMotion)
+export const useSharedReducedMotion = () => usePreferredReducedMotion()

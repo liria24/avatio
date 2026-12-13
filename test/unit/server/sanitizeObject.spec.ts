@@ -49,4 +49,13 @@ describe('sanitizeObject', () => {
         })
         expect(({} as { polluted?: boolean }).polluted).toBeUndefined()
     })
+
+    it('rejects overly deep or high-node-count payloads', () => {
+        let deep: Record<string, unknown> = { ok: true }
+        for (let i = 0; i < 20; i++) deep = { child: deep }
+        expect(() => sanitizeObject(deep, { html: false })).toThrow()
+
+        const wide = Array.from({ length: 2100 }, (_, i) => i)
+        expect(() => sanitizeObject(wide, { html: false })).toThrow()
+    })
 })

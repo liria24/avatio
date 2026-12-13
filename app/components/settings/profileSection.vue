@@ -1,9 +1,11 @@
 <script lang="ts" setup>
 import { useForm } from '@tanstack/vue-form'
+import type { z } from 'zod'
 
 const { t } = useI18n()
 const toast = useActionToast()
-const { user, updateUser, fetchSession } = useUserSession()
+const requestFetch = useRequestFetch()
+const { user, fetchSession } = useUserSession()
 const updating = ref(false)
 const usernameAvailable = ref(false)
 
@@ -11,10 +13,23 @@ const profileFormSchema = usersUpdateSchema.pick({ username: true, name: true })
     bio: usersUpdateSchema.shape.bio.unwrap().unwrap(),
     links: usersUpdateSchema.shape.links.unwrap().unwrap(),
 })
+const profileUpdateBody = usersUpdateSchema.pick({
+    username: true,
+    name: true,
+    image: true,
+    bio: true,
+    links: true,
+})
+type ProfileUpdatePayload = z.input<typeof profileUpdateBody>
 
-const saveProfile = async (data: Parameters<typeof updateUser>[0]) => {
+const saveProfile = async (data: ProfileUpdatePayload) => {
+    const currentUsername = user.value?.username
+    if (!currentUsername) return false
     try {
-        await updateUser(data)
+        await requestFetch(`/api/users/${encodeURIComponent(currentUsername)}`, {
+            method: 'PUT',
+            body: data,
+        })
         toast.success(t('settings.general.toast.profileSaved'), { id: 'profile-saved' })
         await fetchSession({ force: true })
         return true
@@ -75,7 +90,7 @@ onChange(async (files) => {
     updating.value = true
     try {
         const { url } = await uploadImage(file, 'avatar')
-        await updateUser({ image: url })
+        await saveProfile({ image: url })
     } catch (error) {
         console.error('Failed to upload image:', error)
     } finally {
@@ -212,7 +227,8 @@ onChange(async (files) => {
                         :disabled="
                             s.isDefaultValue ||
                             !s.canSubmit ||
-                            (s.username !== user?.username && !usernameAvailable)
+                            (s.username.toLowerCase() !== user?.username?.toLowerCase() &&
+                                !usernameAvailable)
                         "
                         :loading="s.isSubmitting"
                         class="ml-auto"

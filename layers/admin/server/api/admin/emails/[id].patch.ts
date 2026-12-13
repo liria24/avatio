@@ -10,7 +10,7 @@ const body = z
         message: 'At least one field must be provided',
     })
 
-export default adminEventHandler(async ({ db }) => {
+export default adminEventHandler(async ({ db, session }) => {
     const [{ id }, { isRead, isArchived }] = await Promise.all([
         validateParams(params),
         validateBody(body),
@@ -19,7 +19,14 @@ export default adminEventHandler(async ({ db }) => {
         .update(emails)
         .set({ isRead, isArchived })
         .where(eq(emails.id, id))
-        .returning()
+        .returning({ id: emails.id, isRead: emails.isRead, isArchived: emails.isArchived })
     if (!data) throw serverError.notFound()
+    await createAuditLog(db, {
+        userId: session.user.id,
+        action: 'email_update',
+        targetType: 'email',
+        targetId: String(id),
+        details: JSON.stringify({ isRead, isArchived }),
+    })
     return data
 })

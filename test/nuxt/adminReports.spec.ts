@@ -72,7 +72,7 @@ for (const type of ['user', 'setup', 'item'] as const)
     registerEndpoint(`/api/admin/reports/${type}`, {
         method: 'GET',
         handler: (event) => {
-            const url = new URL(event.node.req.url ?? '/', 'http://localhost')
+            const url = new URL(event.node?.req.url ?? '/', 'http://localhost')
             requests.push({ type, query: new URLSearchParams(url.searchParams) })
             if (responseMode === 'error') throw new Error('Temporary failure')
             return {

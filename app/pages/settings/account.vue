@@ -31,7 +31,14 @@ const sessionCards = computed(() =>
             title: t('settings.account.logoutAll'),
             description: t('settings.account.logoutAllDesc'),
             button: t('settings.account.logoutAllButton'),
-            action: () => signOut(),
+            action: () =>
+                signOut({
+                    onSuccess: async () => {
+                        await clearAllSetupDraftRecovery().catch(() => null)
+                        clearNuxtData()
+                        reloadNuxtApp({ force: true })
+                    },
+                }),
         },
     ].filter((c): c is Exclude<typeof c, false> => Boolean(c)),
 )
@@ -39,7 +46,10 @@ const sessionCards = computed(() =>
 const deleteUser = async () => {
     try {
         if (!auth) throw new Error('Auth client is unavailable.')
+        const deletedUserId = user.value?.id
         await auth.deleteUser({ callbackURL: localePath({ path: '/' }) })
+        if (deletedUserId) await clearSetupDraftRecoveryForOwner(deletedUserId).catch(() => null)
+        clearNuxtData()
         toast.success(t('settings.account.toast.deleted'), {
             description: t('settings.account.toast.deleteDescription'),
         })
@@ -85,7 +95,8 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
                         :label="
                             $t('settings.account.linked', {
                                 date: new Date(account.createdAt).toLocaleDateString(
-                                    localeProperties.language,
+                                    localeProperties.language || 'ja-JP',
+                                    { timeZone: 'Asia/Tokyo' },
                                 ),
                             })
                         "

@@ -131,7 +131,9 @@ describe.each(['cleanup', 'report'] as const)('%s HTTP job route', (job) => {
         expect((await requestRoute(job)).status).toBe(200)
         expect(requireUserSession).toHaveBeenCalledTimes(1)
         expect(runTask.mock.calls).toEqual(
-            job === 'cleanup' ? [['job:cleanup', { payload: { dryRun: true } }]] : [['job:report']],
+            job === 'cleanup'
+                ? [['job:cleanup', { payload: { dryRun: true, actorUserId: 'admin' } }]]
+                : [['job:report', { payload: { actorUserId: 'admin' } }]],
         )
         runTask.mockClear()
         expect((await requestRoute(job, 'GET')).status).toBe(405)

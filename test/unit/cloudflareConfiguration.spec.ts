@@ -1,6 +1,7 @@
 import { getBuildEnvironment } from '../../config/build'
 import { getCloudflareConfig } from '../../config/cloudflare'
 import { getStageConfig } from '../../config/environment'
+import { getRequiredSecretsForStage } from '../../config/secrets'
 
 describe('reviewed Worker target configuration', () => {
     it.each(['development', 'production'])(
@@ -29,6 +30,7 @@ describe('reviewed Worker target configuration', () => {
                             max_batch_size: 10,
                             max_batch_timeout: 5,
                             max_retries: 3,
+                            dead_letter_queue: `${runtime.infrastructure.queue}-dlq`,
                         },
                     ],
                 },
@@ -38,6 +40,7 @@ describe('reviewed Worker target configuration', () => {
                     'no_handle_cross_request_promise_resolution',
                     'nodejs_compat',
                 ],
+                workers_dev: false,
                 preview_urls: false,
             })
             expect(config.secrets.required).toContain('NUXT_BETTER_AUTH_SECRET')
@@ -67,14 +70,8 @@ describe('reviewed Worker target configuration', () => {
             allowed_sender_addresses: ['hello@avatio.me'],
             allowed_destination_addresses: ['hello@liria.me'],
         })
-        const sharedSecrets = ['NUXT_BETTER_AUTH_SECRET', 'TWITTER_CLIENT_SECRET']
-        expect(dev.secrets.required).toEqual(sharedSecrets)
-        expect(prod.secrets.required).toEqual([
-            ...sharedSecrets,
-            'BOOTH_PROXY_URL',
-            'LIRIA_DISCORD_ENDPOINT',
-            'LIRIA_DISCORD_ACCESS_TOKEN',
-        ])
+        expect(dev.secrets.required).toEqual(getRequiredSecretsForStage('development'))
+        expect(prod.secrets.required).toEqual(getRequiredSecretsForStage('production'))
         expect(Object.keys(dev.vars).some((name) => /ANALYTICS|SEARCH_CONSOLE/.test(name))).toBe(
             false,
         )

@@ -16,10 +16,13 @@ export default defineNitroPlugin((nitroApp) => {
         const worker = async () => {
             while (cursor < messages.length) {
                 const message = messages[cursor++]!
+                const parsed = catalogSyncMessageSchema.safeParse(message.body)
+                if (!parsed.success) {
+                    log.warn('Acking malformed catalog synchronization queue message')
+                    message.ack()
+                    continue
+                }
                 try {
-                    const parsed = catalogSyncMessageSchema.safeParse(message.body)
-                    if (!parsed.success)
-                        throw new Error('Unsupported catalog synchronization message')
                     const result = await syncCatalogSource({
                         sourceId: parsed.data.sourceId,
                         leaseToken: parsed.data.leaseToken,

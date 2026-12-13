@@ -48,7 +48,11 @@ export const useSetupComposeMetadata = ({
     }
     const removeTag = (tag: string) => setTags(values.value.tags.filter((c) => c !== tag))
     const addCoauthor = (user: ComposeUser) => {
-        if (!user?.username || values.value.coauthors.some(({ userId }) => userId === user.id))
+        if (
+            !user?.username ||
+            values.value.coauthors.length >= 8 ||
+            values.value.coauthors.some(({ userId }) => userId === user.id)
+        )
             return
         userEntities.value = { ...userEntities.value, [user.id]: user }
         updateCoauthors([
@@ -59,11 +63,19 @@ export const useSetupComposeMetadata = ({
     const removeCoauthor = (userId: string) =>
         updateCoauthors(values.value.coauthors.filter((c) => c.userId !== userId))
     const setCoauthors = (next: ComposeCoauthor[]) =>
-        updateCoauthors(next.map(({ userId, username, note }) => ({ userId, username, note })))
-    const updateCoauthorNote = (userId: string, note: string) =>
         updateCoauthors(
-            values.value.coauthors.map((c) => (c.userId === userId ? { ...c, note } : c)),
+            next.slice(0, 8).map(({ userId, username, note }) => ({
+                userId,
+                username,
+                note: note.slice(0, 140),
+            })),
         )
+    const updateCoauthorNote = (userId: string, note: string) => {
+        const clamped = note.slice(0, 140)
+        updateCoauthors(
+            values.value.coauthors.map((c) => (c.userId === userId ? { ...c, note: clamped } : c)),
+        )
+    }
 
     return {
         coauthors,

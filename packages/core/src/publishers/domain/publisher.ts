@@ -37,6 +37,7 @@ export interface PublisherVerificationChallenge {
     publisherSourceId: PublisherSourceId
     method: string
     code: string
+    failedAttempts?: number
     createdAt: Date
     expiresAt: Date
 }

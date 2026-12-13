@@ -13,7 +13,7 @@ export const derivePageRoutePolicy = (
     locales: readonly string[],
 ): { rootPaths: string[]; staticPaths: string[] } => {
     const localeSet = new Set(locales.map((locale) => locale.toLowerCase()))
-    const reserved = new Set<string>()
+    const reserved = new Set<string>(localeSet)
     const staticPaths = new Set<string>()
 
     const inspectPath = (path: string) => {

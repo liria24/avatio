@@ -10,7 +10,7 @@ const body = z
         message: 'At least one field must be provided',
     })
 
-export default adminEventHandler<Feedback>(async ({ db }) => {
+export default adminEventHandler<Feedback>(async ({ db, session }) => {
     const [{ id }, { isClosed }] = await Promise.all([validateParams(params), validateBody(body)])
     const [data] = await db
         .update(feedbacks)
@@ -18,5 +18,12 @@ export default adminEventHandler<Feedback>(async ({ db }) => {
         .where(eq(feedbacks.id, id))
         .returning()
     if (!data) throw serverError.notFound()
+    await createAuditLog(db, {
+        userId: session.user.id,
+        action: 'feedback_close',
+        targetType: 'feedback',
+        targetId: String(id),
+        details: JSON.stringify({ isClosed: data.isClosed }),
+    })
     return data
 })

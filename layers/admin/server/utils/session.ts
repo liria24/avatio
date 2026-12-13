@@ -17,7 +17,7 @@ export const adminEventHandler = <T = unknown>(
 
 /** Cookie-authenticated HTTP jobs require a deliberate same-application POST. */
 export const requireAdminJobRequest = async (event: H3Event) => {
-    await requireAdminSession(event)
+    const session = await requireAdminSession(event)
     assertMethod(event, 'POST')
     const origin = getHeader(event, 'origin')
     let url: URL | null = null
@@ -36,4 +36,5 @@ export const requireAdminJobRequest = async (event: H3Event) => {
         !allowed.includes(origin)
     )
         throw serverError.forbidden()
+    return session
 }

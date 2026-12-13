@@ -54,5 +54,17 @@ describe('stage configuration', () => {
                 name: 'LIRIA_DISCORD_ACCESS_TOKEN',
                 reason: 'must be configured together with the Discord integration counterpart',
             })
+
+        expect(validateSecrets(valid, 'development').success).toBe(true)
+        const missingProd = validateSecrets(valid, 'production')
+        expect(missingProd.success).toBe(false)
+        if (!missingProd.success)
+            expect(missingProd.issues.map((i) => i.name)).toEqual(
+                expect.arrayContaining([
+                    'BOOTH_PROXY_URL',
+                    'LIRIA_DISCORD_ENDPOINT',
+                    'LIRIA_DISCORD_ACCESS_TOKEN',
+                ]),
+            )
     })
 })

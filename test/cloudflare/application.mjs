@@ -304,8 +304,8 @@ try {
     ])
     assert.equal(queueResult.outcome, 'ok', JSON.stringify(queueResult))
     assert.ok(
-        queueResult.retryMessages.some((m) => m.msgId === 'missing-lease') &&
-            !queueResult.explicitAcks.includes('missing-lease') &&
+        queueResult.retryMessages.length === 0 &&
+            queueResult.explicitAcks.includes('missing-lease') &&
             queueResult.explicitAcks.includes('stale-lease'),
     )
     assert.equal((await worker.scheduled({ cron: '0 22 * * *' })).outcome, 'ok')

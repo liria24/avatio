@@ -5,6 +5,7 @@ import { executeAppBatch, type AppDatabase } from '../../../server/utils/databas
 import {
     claimIdempotencyRequest,
     completeIdempotencyRequest,
+    releaseIdempotencyRequest,
 } from '../../../server/utils/idempotency'
 import sanitizeObject from '../../../server/utils/sanitizeObject'
 import { createTestDb, qAll, qOne } from '../../helpers/d1'
@@ -14,6 +15,11 @@ const translate = vi.fn()
 
 beforeEach(() => {
     ctx = createTestDb()
+    ctx.sqlite
+        .prepare(
+            "INSERT INTO users (id, name, username, display_username, email) VALUES ('admin', 'Admin', 'admin', 'admin', 'admin@example.com')",
+        )
+        .run()
     translate.mockReset()
     for (const [k, v] of Object.entries({
         createError,
@@ -25,6 +31,7 @@ beforeEach(() => {
         useAiCapabilities: () => ({ changelogTranslator: { translate } }),
         claimIdempotencyRequest,
         completeIdempotencyRequest,
+        releaseIdempotencyRequest,
         executeAppBatch,
         sanitizeObject,
         invalidateCacheResources: vi.fn(),
@@ -74,6 +81,16 @@ describe('changelog translation persistence', () => {
         expect(qOne(ctx.sqlite, 'SELECT status FROM idempotency_requests')).toEqual({
             status: 'completed',
         })
+        expect(
+            qAll(ctx.sqlite, 'SELECT user_id, action, target_type, target_id FROM audit_logs'),
+        ).toEqual([
+            {
+                user_id: 'admin',
+                action: 'changelog_create',
+                target_type: 'changelog',
+                target_id: 'release',
+            },
+        ])
     })
 
     it('leaves no changelog rows when translation fails', async () => {

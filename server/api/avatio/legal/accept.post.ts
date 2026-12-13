@@ -23,5 +23,5 @@ export default authedSessionEventHandler(
             documents,
         )
     },
-    { rejectBannedUser: true },
+    { rejectBannedUser: true, requireLegalAgreement: false },
 )

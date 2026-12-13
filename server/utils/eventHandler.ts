@@ -12,6 +12,7 @@ export const useEvent = (): H3Event => {
 
 interface SessionEventHandlerOptions {
     rejectBannedUser?: boolean
+    requireLegalAgreement?: boolean
 }
 
 type Session = NonNullable<Awaited<ReturnType<typeof getRequestSession>>>
@@ -89,6 +90,9 @@ export const authedSessionEventHandler = <T = unknown>(
 ) =>
     wrapEventHandler(async (event) => {
         const session = await requireUserSession(event)
-        if (options?.rejectBannedUser) assertSessionNotBanned(session)
-        return handler({ event, session, db: useDB() })
+        if (options?.rejectBannedUser !== false) assertSessionNotBanned(session)
+        const db = useDB()
+        if (options?.requireLegalAgreement !== false)
+            await assertLegalAgreement(event, db, session.user.id)
+        return handler({ event, session, db })
     })

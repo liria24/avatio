@@ -93,6 +93,8 @@ watchDebounced(
     { debounce: 500 },
 )
 
+const splitWbr = (text: string) => text.split(/<wbr\s*\/?>/i)
+
 useSeo({
     title: t('index.seo.title'),
     titleTemplate: '%s',
@@ -115,10 +117,20 @@ useSeo({
                     class="rounded-full px-4"
                 />
             </template>
-            <template #title><span v-html="$t('index.hero.title')" /></template>
-            <template #description
-                ><p class="wrap-anywhere break-keep" v-html="$t('index.hero.description')"
-            /></template>
+            <template #title>
+                <span>
+                    <template v-for="(part, i) in splitWbr($t('index.hero.title'))" :key="i">
+                        <wbr v-if="i > 0" />{{ part }}
+                    </template>
+                </span>
+            </template>
+            <template #description>
+                <p class="wrap-anywhere break-keep">
+                    <template v-for="(part, i) in splitWbr($t('index.hero.description'))" :key="i">
+                        <wbr v-if="i > 0" />{{ part }}
+                    </template>
+                </p>
+            </template>
             <template #links>
                 <div>
                     <UButton

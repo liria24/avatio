@@ -5,7 +5,7 @@ export const MAX_SETUP_DRAFTS = 32
 export const MAX_ITEMS_PER_SETUP = 32
 
 // API limits
-export const API_LIMIT_MAX = 1000
+export const API_LIMIT_MAX = 100
 
 // API default limits - Server side
 export const SETUPS_API_DEFAULT_LIMIT = 64
@@ -22,9 +22,6 @@ export const SETUP_SEARCH_PER_PAGE = 50
 export const USER_SETUPS_LIST_PER_PAGE = 50
 export const BOOKMARKS_LIST_PER_PAGE = 50
 export const LATEST_SETUPS_LIST_PER_PAGE = 24
-
-// Cache duration
-export const SESSION_COOKIE_CACHE_MAX_AGE = 5 * 60 // 5 minutes
 
 // Booth category map
 export const BOOTH_CATEGORY_MAP: Record<number, ItemCategory> = {

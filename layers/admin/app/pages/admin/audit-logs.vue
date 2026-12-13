@@ -1,9 +1,11 @@
 <script lang="ts" setup>
 const auditActionLabels: Record<AuditActionType, string> = {
+    user_create: 'Created user',
     user_ban: 'Banned user',
     user_unban: 'Unbanned user',
     user_delete: 'Deleted user',
     user_role_change: 'Changed user role',
+    user_sessions_revoke: 'Revoked user sessions',
     user_shop_verify: 'Verified user shop',
     user_shop_unverify: 'Unverified user shop',
     user_badge_grant: 'Granted user badge',
@@ -13,6 +15,13 @@ const auditActionLabels: Record<AuditActionType, string> = {
     setup_delete: 'Deleted setup',
     report_resolve: 'Resolved report',
     feedback_close: 'Closed feedback',
+    changelog_create: 'Created changelog',
+    config_update: 'Updated config',
+    item_update: 'Updated item',
+    catalog_revalidate: 'Queued catalog revalidation',
+    email_update: 'Updated email',
+    email_reply: 'Replied to email',
+    report_job_run: 'Ran report job',
     cleanup: 'Performed cleanup',
     image_upload_url_create: 'Created image upload URL',
     image_upload_complete: 'Completed image upload',
@@ -30,6 +39,7 @@ const { data, refresh } = await useFetch('/api/admin/audit-log', {
                     year: 'numeric',
                     month: '2-digit',
                     day: '2-digit',
+                    timeZone: 'Asia/Tokyo',
                 })
                 ;(groups[date] ??= []).push(log)
                 return groups

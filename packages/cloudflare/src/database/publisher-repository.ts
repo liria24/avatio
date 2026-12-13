@@ -7,7 +7,7 @@ import type {
     PublisherSourceSnapshot,
     PublisherVerificationChallenge,
 } from '@avatio/core/publishers'
-import { and, eq, notExists, or, sql } from 'drizzle-orm'
+import { and, eq, gt, lt, notExists, or, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { SQLiteAsyncDatabase } from 'drizzle-orm/sqlite-core'
 
@@ -21,6 +21,8 @@ import {
 
 type Database = SQLiteAsyncDatabase<'sync' | 'async', unknown>
 type ExecuteBatch = (queries: BatchItem<'sqlite'>[]) => Promise<unknown[]>
+
+const MAX_CHALLENGE_FAILURES = 5
 
 const mapSource = (row: typeof publisherSources.$inferSelect): PublisherSource => ({
     ...row,
@@ -53,9 +55,13 @@ export class SQLitePublisherRepository implements PublisherRepository {
     async upsertSource(snapshot: PublisherSourceSnapshot): Promise<PublisherSource> {
         const existing = await this.#findSource(snapshot.providerKey, snapshot.externalId)
         if (existing) {
+            const { metadata, ...snapshotFields } = snapshot
             const [updated] = await this.#db
                 .update(publisherSources)
-                .set(snapshot)
+                .set({
+                    ...snapshotFields,
+                    ...(Object.keys(metadata).length ? { metadata } : {}),
+                })
                 .where(eq(publisherSources.id, existing.id))
                 .returning()
             return mapSource(updated ?? existing)
@@ -79,7 +85,9 @@ export class SQLitePublisherRepository implements PublisherRepository {
     }
 
     async createChallenge(challenge: PublisherVerificationChallenge): Promise<void> {
-        await this.#db.insert(publisherVerificationChallenges).values(challenge)
+        await this.#db
+            .insert(publisherVerificationChallenges)
+            .values({ ...challenge, failedAttempts: challenge.failedAttempts ?? 0 })
     }
 
     async findChallenge(id: string): Promise<PublisherChallengeDetails | null> {
@@ -93,6 +101,22 @@ export class SQLitePublisherRepository implements PublisherRepository {
             .where(eq(publisherVerificationChallenges.id, id))
             .limit(1)
         return row ? { challenge: row.challenge, source: mapSource(row.source) } : null
+    }
+
+    async incrementChallengeFailure(id: string, userId: string): Promise<number> {
+        const [updated] = await this.#db
+            .update(publisherVerificationChallenges)
+            .set({
+                failedAttempts: sql`${publisherVerificationChallenges.failedAttempts} + 1`,
+            })
+            .where(
+                and(
+                    eq(publisherVerificationChallenges.id, id),
+                    eq(publisherVerificationChallenges.userId, userId),
+                ),
+            )
+            .returning({ failedAttempts: publisherVerificationChallenges.failedAttempts })
+        return updated?.failedAttempts ?? MAX_CHALLENGE_FAILURES
     }
 
     async deleteChallenge(id: string, userId: string): Promise<void> {
@@ -111,7 +135,14 @@ export class SQLitePublisherRepository implements PublisherRepository {
         verifiedAt: Date,
     ): Promise<PublisherSourceOwnership | null> {
         const ownershipId = crypto.randomUUID()
-        const [, deleted] = await this.#executeBatch([
+        const activeChallenge = and(
+            eq(publisherVerificationChallenges.id, challenge.id),
+            eq(publisherVerificationChallenges.userId, challenge.userId),
+            eq(publisherVerificationChallenges.publisherSourceId, challenge.publisherSourceId),
+            gt(publisherVerificationChallenges.expiresAt, verifiedAt),
+            lt(publisherVerificationChallenges.failedAttempts, MAX_CHALLENGE_FAILURES),
+        )
+        const [insertedOwnership, , deleted] = await this.#executeBatch([
             this.#db
                 .insert(publisherSourceOwnerships)
                 .select(
@@ -124,35 +155,31 @@ export class SQLitePublisherRepository implements PublisherRepository {
                             verifiedAt: sql`${verifiedAt.getTime()}`.as('verified_at'),
                         })
                         .from(publisherVerificationChallenges)
-                        .where(
-                            and(
-                                eq(publisherVerificationChallenges.id, challenge.id),
-                                eq(publisherVerificationChallenges.userId, challenge.userId),
-                                eq(
-                                    publisherVerificationChallenges.publisherSourceId,
-                                    challenge.publisherSourceId,
-                                ),
-                            ),
-                        ),
+                        .where(activeChallenge),
                 )
                 .onConflictDoNothing()
                 .returning(),
             this.#db
-                .delete(publisherVerificationChallenges)
-                .where(
-                    and(
-                        eq(publisherVerificationChallenges.id, challenge.id),
-                        eq(publisherVerificationChallenges.userId, challenge.userId),
-                    ),
+                .insert(userBadges)
+                .select(
+                    this.#db
+                        .select({
+                            userId: publisherVerificationChallenges.userId,
+                            badge: sql<'publisher_owner'>`'publisher_owner'`.as('badge'),
+                        })
+                        .from(publisherVerificationChallenges)
+                        .where(activeChallenge),
                 )
+                .onConflictDoNothing({ target: [userBadges.userId, userBadges.badge] }),
+            this.#db
+                .delete(publisherVerificationChallenges)
+                .where(activeChallenge)
                 .returning({ id: publisherVerificationChallenges.id }),
         ])
         if (!(deleted as { id: string }[])[0]) return null
 
-        await this.#db
-            .insert(userBadges)
-            .values({ userId: challenge.userId, badge: 'publisher_owner' })
-            .onConflictDoNothing({ target: [userBadges.userId, userBadges.badge] })
+        const direct = (insertedOwnership as PublisherSourceOwnership[])[0]
+        if (direct) return direct
 
         const [ownership] = await this.#db
             .select()

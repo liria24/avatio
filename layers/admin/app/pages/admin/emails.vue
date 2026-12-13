@@ -31,7 +31,7 @@ const groupedEmails = computed(() => {
     )
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
     const buckets = new Map<string, { label: string | null; order: number; emails: Email[] }>()
-    const monthFmt = new Intl.DateTimeFormat('en', { month: 'long' })
+    const monthFmt = new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'Asia/Tokyo' })
 
     for (const email of data.value) {
         const d = new Date(email.receivedAt)

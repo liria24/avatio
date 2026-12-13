@@ -73,5 +73,16 @@ describe('raw text request validation', () => {
         expect(await validateBody(z.object({ html: z.string() }), { sanitize: true })).toEqual({
             html: '<p>A &amp; B</p>',
         })
+
+        // Schema bounds run before HTML sanitization removes disallowed tags.
+        body = { html: `<script>x</script>${'a'.repeat(5)}` }
+        await expect(
+            validateBody(z.object({ html: z.string().max(10) }), { sanitize: true }),
+        ).rejects.toMatchObject({ statusCode: 400 })
+
+        body = { big: 'x'.repeat(260 * 1024) }
+        await expect(validateBody(z.object({ big: z.string() }))).rejects.toMatchObject({
+            statusCode: 413,
+        })
     })
 })

@@ -33,6 +33,7 @@ const remove = async (index: number) => {
     announcement.value = t('dynamicFields.removed', { name: c.user.name })
 }
 const add = (user: Serialized<User>) => {
+    if (coauthors.value.length >= 8) return
     const exists = coauthors.value.some(({ userId }) => userId === user.id)
     addCoauthor(user)
     if (!exists && coauthors.value.some(({ userId }) => userId === user.id)) {
@@ -113,6 +114,7 @@ const focusAdded = (e: Event) => {
                                 :model-value="c.note"
                                 :placeholder="$t('setup.compose.coauthors.note')"
                                 :aria-label="$t('dynamicFields.noteFor', { name: c.user.name })"
+                                :maxlength="140"
                                 size="sm"
                                 @update:model-value="updateCoauthorNote(c.userId, $event)"
                             />
@@ -132,6 +134,7 @@ const focusAdded = (e: Event) => {
                     :label="
                         coauthors.length ? undefined : $t('setup.compose.coauthors.placeholder')
                     "
+                    :disabled="coauthors.length >= 8"
                     variant="soft"
                     color="neutral"
                     block

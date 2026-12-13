@@ -84,7 +84,11 @@ it('resolves once, reuses canonical identity on normalized refs, and classifies 
     expect((await resolve())?.id).toBe(item!.id)
     expect(fetchSource).toHaveBeenCalledTimes(1)
     expect(rateLimit).toHaveBeenCalledTimes(2)
-    expect(rateLimit).toHaveBeenCalledWith({ binding: 'RATE_LIMIT_ITEM_RESOLUTION', key: 'user' })
+    expect(rateLimit).toHaveBeenCalledWith({
+        binding: 'RATE_LIMIT_ITEM_RESOLUTION',
+        key: 'user',
+        event: {},
+    })
     expect(classifySource).toHaveBeenCalledTimes(2)
     expect((await repo.findSource(item!.primarySource!.id))?.syncLeaseToken).toBeNull()
 
@@ -93,7 +97,7 @@ it('resolves once, reuses canonical identity on normalized refs, and classifies 
     expect(qAll(ctx.sqlite, 'SELECT external_id FROM item_sources')).toEqual([
         { external_id: '123' },
     ])
-    expect(fetchSource).toHaveBeenCalledTimes(2)
+    expect(fetchSource).toHaveBeenCalledTimes(1)
 })
 
 it('rejects unsupported refs, enforces rate limits before writes, and separates transient errors from withdrawal', async () => {

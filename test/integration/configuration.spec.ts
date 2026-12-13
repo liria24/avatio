@@ -82,8 +82,8 @@ describe('stage configuration', () => {
                     assert.deepEqual([rc.betterAuthSecret, rc.appSecret, rc.public.siteUrl, nuxt.options.appConfig.app.site, nuxt.options.i18n.baseUrl, rc.public.emailPasswordAuthEnabled, rc.public.twitterAuthEnabled, nuxt.options.image.provider],
                         ['', '', siteUrl, siteUrl, siteUrl, false, true, 'cloudflare'])
                     assert.equal(nuxt._nitro.options.handlers.some((h) => h.route === '/_og/d/**'), true)
-                    assert.deepEqual(nuxt._nitro.options.scheduledTasks, { '0 22 * * *': ['job:report'] })
-                    if (process.env.STAGE === 'development') assert.deepEqual([rc.cloudflare.apiToken, rc.cloudflare.siteTag], ['', ''])
+                    assert.deepEqual(nuxt._nitro.options.scheduledTasks, { '0 22 * * *': ['job:report', 'job:cleanup'] })
+                    assert.equal(rc.cloudflare, undefined)
                     assert.ok(!serialized.includes(authSecret) && !serialized.includes(appSecret))
                     assert.ok(!/(secret|token|credential|proxyUrl)/i.test(JSON.stringify(rc.public)))
                 } finally { await nuxt.close() }`
