@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm'
 import type { H3Event } from 'nitro/h3'
 import type { z } from 'zod'
 import { legalAcceptances, users } from '~~/database/schema'
+import { defaultI18nLocale } from '~~/shared/utils/i18nRouting'
 
 const log = logger('legalDocuments')
 
@@ -74,4 +75,20 @@ export const acceptLegalDocuments = async (
         ),
     )
     return getLegalStatus(db, userId, current)
+}
+
+export const assertLegalAgreement = async (
+    event: H3Event,
+    db: AppDatabase,
+    userId: string,
+): Promise<void> => {
+    const current = await getCurrentLegalDocuments(event, defaultI18nLocale)
+    const status = await getLegalStatus(db, userId, current)
+    if (status.needsAgreement)
+        throw createError({
+            statusCode: 403,
+            statusMessage: 'Forbidden',
+            message: 'You must agree to the latest legal documents before continuing.',
+            data: { code: 'LEGAL_AGREEMENT_REQUIRED' },
+        })
 }

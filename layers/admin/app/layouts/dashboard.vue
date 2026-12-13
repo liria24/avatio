@@ -1,7 +1,17 @@
 <script lang="ts" setup>
 const { app } = useAppConfig()
 const { user, signOut } = useUserSession()
-const revoke = () => signOut({ onSuccess: () => reloadNuxtApp() })
+const revoke = async () => {
+    const currentUserId = user.value?.id
+    await signOut({
+        onSuccess: async () => {
+            if (currentUserId)
+                await clearSetupDraftRecoveryForOwner(currentUserId).catch(() => null)
+            clearNuxtData()
+            reloadNuxtApp({ force: true })
+        },
+    })
+}
 const { data: openCounts } = await useAdmin().getSummary()
 const dev = import.meta.dev
 

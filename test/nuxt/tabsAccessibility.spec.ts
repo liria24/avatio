@@ -23,7 +23,7 @@ mockNuxtImport('useMediaQuery', () => () => ref(false))
 
 const requests: URLSearchParams[] = []
 registerEndpoint('/api/setups', (event) => {
-    requests.push(new URL(event.node.req.url ?? '/', 'http://localhost').searchParams)
+    requests.push(new URL(event.node?.req.url ?? '/', 'http://localhost').searchParams)
     return { data: [], pagination: paginationMeta(1, 24, 0) }
 })
 beforeEach(() => {

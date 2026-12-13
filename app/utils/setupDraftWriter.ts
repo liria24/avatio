@@ -24,10 +24,13 @@ export interface SetupDraftTransport {
         setupId: string | null
         content: SetupDraftContent
     }): Promise<{ revision: number } | null>
-    delete(id: string): Promise<void>
+    delete(id: string, expectedRevision?: number): Promise<void>
     isConflict(error: unknown): boolean
     isOffline(): boolean
+    isRetryable?(error: unknown): boolean
 }
+
+const MAX_RETRIES = 5
 
 interface PendingSave {
     generation: number
@@ -41,6 +44,7 @@ export class SetupDraftWriter {
     #running: Promise<void> | null = null
     #retryTimer: ReturnType<typeof setTimeout> | null = null
     #retryCount = 0
+    #attemptedPut = false
 
     constructor(
         private readonly transport: SetupDraftTransport,
@@ -65,6 +69,9 @@ export class SetupDraftWriter {
         this.#retryTimer = null
     }
     queue(content: SetupDraftContent, setupId: string | null) {
+        if (this.state.status === 'conflict') return
+        this.#retryCount = 0
+        this.#clearRetry()
         this.#pending = { generation: this.#generation, setupId, content }
         this.#emit({ status: 'unsaved' })
         this.#start()
@@ -82,6 +89,7 @@ export class SetupDraftWriter {
             this.#pending = null
             this.#emit({ status: 'saving' })
             try {
+                this.#attemptedPut = true
                 const result = await this.transport.put({
                     id: this.state.id,
                     expectedRevision: this.state.revision,
@@ -97,6 +105,13 @@ export class SetupDraftWriter {
             } catch (error) {
                 if (save.generation !== this.#generation) continue
                 if (this.transport.isConflict(error)) return this.#emit({ status: 'conflict' })
+                const retryable = this.transport.isRetryable
+                    ? this.transport.isRetryable(error)
+                    : true
+                if (!retryable || this.#retryCount >= MAX_RETRIES) {
+                    this.#emit({ status: this.transport.isOffline() ? 'offline' : 'error' })
+                    return
+                }
                 this.#pending ??= save
                 this.#emit({ status: this.transport.isOffline() ? 'offline' : 'error' })
                 this.#retryTimer = setTimeout(
@@ -128,14 +143,21 @@ export class SetupDraftWriter {
         this.cancel()
         await this.#running
         this.#retryCount = 0
+        this.#attemptedPut = false
         this.#emit({ id, revision, status })
     }
     async discard() {
         const discardedId = this.state.id
+        const discardedRevision = this.state.revision
+        const shouldDeleteRemote = discardedRevision > 0 || this.#attemptedPut
         this.cancel()
         await this.#running
-        await this.transport.delete(discardedId)
+        if (shouldDeleteRemote)
+            await (discardedRevision > 0
+                ? this.transport.delete(discardedId, discardedRevision)
+                : this.transport.delete(discardedId))
         this.#retryCount = 0
+        this.#attemptedPut = false
         this.#emit({ id: crypto.randomUUID(), revision: 0, status: 'new' })
     }
 }

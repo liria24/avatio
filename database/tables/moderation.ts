@@ -7,10 +7,12 @@ import { boolean, fk, identity, now, timestamp, timestamps } from './columns'
 import { setups } from './setups'
 
 export const auditActionType = [
+    'user_create',
     'user_ban',
     'user_unban',
     'user_delete',
     'user_role_change',
+    'user_sessions_revoke',
     'user_shop_verify',
     'user_shop_unverify',
     'user_badge_grant',
@@ -20,6 +22,13 @@ export const auditActionType = [
     'setup_delete',
     'report_resolve',
     'feedback_close',
+    'changelog_create',
+    'config_update',
+    'item_update',
+    'catalog_revalidate',
+    'email_update',
+    'email_reply',
+    'report_job_run',
     'cleanup',
     'image_upload_url_create',
     'image_upload_complete',
@@ -36,6 +45,10 @@ export const auditTargetType = [
     'badge',
     'system',
     'image',
+    'changelog',
+    'config',
+    'item',
+    'email',
 ] as const
 
 const reportBaseColumns = () => ({
@@ -164,6 +177,8 @@ export const emails = snakeCase.table(
         subject: text(),
         fromAddress: text().notNull(),
         fromName: text(),
+        envelopeFrom: text(),
+        authResults: text(),
         toAddress: text().notNull(),
         snippet: text(),
         textBody: text(),

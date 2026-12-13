@@ -29,6 +29,8 @@ export const serverError = {
 const UNIQUE_PATTERNS = [
     'UNIQUE constraint failed',
     'SQLITE_CONSTRAINT_UNIQUE',
+    'PRIMARY KEY constraint failed',
+    'SQLITE_CONSTRAINT_PRIMARYKEY',
     'duplicate key value violates unique constraint',
 ]
 

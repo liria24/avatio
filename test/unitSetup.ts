@@ -42,6 +42,7 @@ import { hasBetterAuthSessionCookie } from '../shared/utils/authCookie'
 import * as constants from '../shared/utils/constants'
 import { prefixedI18nLocales } from '../shared/utils/i18nRouting'
 import * as setupPoints from '../shared/utils/setupPoints'
+import { httpUrlSchema, isSafeHttpUrl, isSafeInternalRedirect } from '../shared/utils/url'
 
 Object.assign(
     globalThis,
@@ -62,6 +63,9 @@ Object.assign(
         getRuntimeEnvString,
         getRuntimeStageConfig,
         hasBetterAuthSessionCookie,
+        httpUrlSchema,
+        isSafeHttpUrl,
+        isSafeInternalRedirect,
         nextTick,
         onScopeDispose,
         prefixedI18nLocales,

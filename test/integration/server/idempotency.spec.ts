@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import {
     claimIdempotencyRequest,
     completeIdempotencyRequest,
+    releaseIdempotencyRequest,
 } from '../../../server/utils/idempotency'
 import { createTestDb, qCount } from '../../helpers/d1'
 
@@ -106,5 +107,47 @@ describe('idempotency request claims', () => {
         await expect(
             claimIdempotencyRequest({ ...base, body: { first: 99, second: 2 } }),
         ).rejects.toMatchObject({ statusCode: 409 })
+    })
+
+    it('reclaims lease at exact millisecond boundary (leaseExpiresAt === now), ignores expired rows, and releases pending claims', async () => {
+        vi.useFakeTimers()
+        try {
+            const fixed = new Date('2026-06-01T00:00:00.000Z')
+            vi.setSystemTime(fixed)
+            const opts = {
+                event: makeEvent(key).event as never,
+                db: ctx.db,
+                scope: 'user:boundary',
+                route: '/api/feedbacks',
+                body: { comment: 'boundary' },
+            }
+            const claim = await claimIdempotencyRequest(opts)
+            ctx.sqlite
+                .prepare('UPDATE idempotency_requests SET lease_expires_at = ? WHERE id = ?')
+                .run(fixed.getTime(), claim.id)
+            expect(await claimIdempotencyRequest(opts)).toMatchObject({
+                id: claim.id,
+                replay: false,
+            })
+
+            ctx.sqlite
+                .prepare('UPDATE idempotency_requests SET expires_at = ? WHERE id = ?')
+                .run(fixed.getTime() - 1, claim.id)
+            const reissued = await claimIdempotencyRequest({
+                ...opts,
+                body: { comment: 'new-after-expiry' },
+            })
+            expect(reissued.id).not.toBe(claim.id)
+            expect(reissued.replay).toBe(false)
+
+            await releaseIdempotencyRequest(ctx.db, reissued)
+            const afterRelease = await claimIdempotencyRequest({
+                ...opts,
+                body: { comment: 'after-release' },
+            })
+            expect(afterRelease.replay).toBe(false)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 })

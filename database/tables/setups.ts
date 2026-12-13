@@ -50,6 +50,7 @@ export const setupEntries = snakeCase.table(
     (table) => [
         index('setup_entries_setup_position_idx').on(table.setupId, table.position),
         index('setup_entries_item_setup_idx').on(table.itemId, table.setupId),
+        uniqueIndex('setup_entries_setup_item_uidx').on(table.setupId, table.itemId),
         fk('setup_entries_item_id_fkey', table.itemId, catalogItems.id, 'restrict'),
         fk('setup_entries_setup_id_fkey', table.setupId, setups.id),
     ],
@@ -120,6 +121,7 @@ export const setupImagePoints = snakeCase.table(
         index('setup_image_points_image_id_idx').on(table.imageId),
         index('setup_image_points_entry_id_idx').on(table.setupEntryId),
         fk('setup_image_points_setup_id_fkey', table.setupId, setups.id),
+        fk('setup_image_points_image_id_fkey', table.imageId, setupImages.stableId),
         fk('setup_image_points_entry_id_fkey', table.setupEntryId, setupEntries.id),
     ],
 )

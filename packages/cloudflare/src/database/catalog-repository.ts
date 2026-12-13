@@ -12,7 +12,7 @@ import type {
     ProviderSnapshot,
     SourceLease,
 } from '@avatio/core/catalog'
-import { and, eq, exists, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, eq, exists, gt, isNull, lte, or, sql } from 'drizzle-orm'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { SQLiteAsyncDatabase } from 'drizzle-orm/sqlite-core'
 
@@ -332,7 +332,9 @@ export class SQLiteCatalogRepository implements CatalogRepository {
             .where(
                 and(
                     eq(itemSources.id, id),
-                    force ? undefined : lte(itemSources.nextCheckAt, now),
+                    force
+                        ? undefined
+                        : or(isNull(itemSources.nextCheckAt), lte(itemSources.nextCheckAt, now)),
                     or(isNull(itemSources.syncLeaseUntil), lte(itemSources.syncLeaseUntil, now)),
                 ),
             )
@@ -356,7 +358,13 @@ export class SQLiteCatalogRepository implements CatalogRepository {
         const [source] = await this.#db
             .update(itemSources)
             .set({ syncState: 'syncing', lastCheckedAt: now })
-            .where(and(eq(itemSources.id, id), eq(itemSources.syncLeaseToken, leaseToken)))
+            .where(
+                and(
+                    eq(itemSources.id, id),
+                    eq(itemSources.syncLeaseToken, leaseToken),
+                    gt(itemSources.syncLeaseUntil, now),
+                ),
+            )
             .returning()
         return source ? mapSource(source) : null
     }
@@ -443,6 +451,7 @@ export class SQLiteCatalogRepository implements CatalogRepository {
                 and(
                     eq(itemSources.id, input.sourceId),
                     eq(itemSources.syncLeaseToken, input.leaseToken),
+                    gt(itemSources.syncLeaseUntil, input.checkedAt),
                 ),
             )
             .returning({ itemId: itemSources.itemId })

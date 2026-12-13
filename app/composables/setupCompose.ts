@@ -20,12 +20,14 @@ const createSetupCompose = () => {
     const canUseItemPoints = computed(() => itemPointsAccess.value?.enabled === true)
     const { switchAccount: switchDeviceAccount } = useDeviceSessions()
     const requestFetch = useRequestFetch()
-    const [publishing, switchingAccount, restoring, loadFailed] = [
+    const [publishing, switchingAccount, restoring, loadFailed, resolvingConflict] = [
+        ref(false),
         ref(false),
         ref(false),
         ref(false),
         ref(false),
     ]
+    let loadGeneration = 0
     const editingSetupId = ref<Setup['id'] | null>(null)
     const imageMetadata = shallowRef<Record<string, SetupImageMetadata>>({})
     const itemEntities = ref<Record<string, CatalogItemView>>({})
@@ -115,16 +117,21 @@ const createSetupCompose = () => {
             imageMetadata: getSelectedImageMetadata(),
         })
 
-    const resetFormOnce = async (content: SetupDraftContent) => {
+    const resetFormOnce = async (content: SetupDraftContent, keepRestoring = false) => {
         resetEditorInteractions()
         restoring.value = true
         imageMetadata.value = buildDraftImageMetadata(content)
         form.reset(normalizeDraftFormValues(content))
         await nextTick()
-        restoring.value = false
+        if (!keepRestoring) restoring.value = false
     }
 
-    const hydrateDraftReferences = async (content: SetupDraftContent) => {
+    const hydrateDraftReferences = async (
+        content: SetupDraftContent,
+        options?: { keepRestoring?: boolean; isCurrent?: () => boolean },
+    ) => {
+        const keepRestoring = options?.keepRestoring ?? false
+        const isCurrent = options?.isCurrent ?? (() => true)
         const safe = <T>(promise: Promise<T>, label: string, id: string) =>
             promise.catch((error) => {
                 console.error(`Failed to hydrate draft ${label}:`, id, error)
@@ -149,51 +156,80 @@ const createSetupCompose = () => {
                 ),
             ),
         ])
+        if (!isCurrent()) return false
         draftController.requireOwner()
         itemEntities.value = Object.fromEntries(items.flatMap((i) => (i ? [[i.id, i]] : [])))
         userEntities.value = Object.fromEntries(users.flatMap((u) => (u ? [[u.id, u]] : [])))
-        await resetFormOnce({
-            ...content,
-            items: content.items.map((e, i) => ({ ...e, itemId: items[i]?.id ?? e.itemId })),
-        })
+        await resetFormOnce(
+            {
+                ...content,
+                items: content.items.map((e, i) => ({ ...e, itemId: items[i]?.id ?? e.itemId })),
+            },
+            keepRestoring,
+        )
+        return isCurrent()
     }
 
     const loadDraft = async (id: string) => {
+        const generation = ++loadGeneration
+        const isCurrent = () => generation === loadGeneration
         resetEditorInteractions()
         restoring.value = true
         loadFailed.value = false
         cancelAllUploads()
         try {
             await draftController.flush()
+            if (!isCurrent()) return
             const draftData = await draftController.load(id)
-            await hydrateDraftReferences(draftData.content)
+            if (!isCurrent()) return
+            const hydrated = await hydrateDraftReferences(draftData.content, {
+                keepRestoring: true,
+                isCurrent,
+            })
+            if (!hydrated || !isCurrent()) return
             editingSetupId.value = draftData.setupId ?? null
-            await draftController.switchSession(draftData.id, draftData.revision)
-            if (draftData.recoveredLocally)
-                draftController.schedule(currentDraftContent(), editingSetupId.value)
+            if (draftData.conflict) {
+                await draftController.switchSession(draftData.id, draftData.revision, 'conflict')
+            } else {
+                await draftController.switchSession(draftData.id, draftData.revision)
+                if (!isCurrent()) return
+                if (draftData.recoveredLocally)
+                    draftController.schedule(currentDraftContent(), editingSetupId.value)
+            }
+            if (!isCurrent()) return
             updateRouterQuery({ draftId: draftData.id, edit: draftData.setupId ?? undefined })
         } catch (error) {
+            if (!isCurrent()) return
             loadFailed.value = true
             console.error('Failed to load draft:', error)
             notifyError(t('setup.compose.draftLoadFailed'))
             updateRouterQuery({ draftId: undefined })
         } finally {
-            restoring.value = false
+            if (isCurrent()) restoring.value = false
         }
     }
 
     const loadSetup = async (setupId: Setup['id']) => {
+        const generation = ++loadGeneration
+        const isCurrent = () => generation === loadGeneration
         resetEditorInteractions()
-        const setup = await requestFetch<Setup>(`/api/me/setups/${setupId}`)
-        draftController.requireOwner()
-        itemEntities.value = Object.fromEntries(
-            setup.entries.map(({ catalogItem }) => [catalogItem.id, catalogItem]),
-        )
-        userEntities.value = Object.fromEntries(
-            (setup.coauthors ?? []).map(({ user }) => [user.id, user]),
-        )
-        await resetFormOnce(mapSetupToDraftContent(setup))
-        editingSetupId.value = setup.id
+        restoring.value = true
+        try {
+            const setup = await requestFetch<Setup>(`/api/me/setups/${setupId}`)
+            if (!isCurrent()) return
+            draftController.requireOwner()
+            itemEntities.value = Object.fromEntries(
+                setup.entries.map(({ catalogItem }) => [catalogItem.id, catalogItem]),
+            )
+            userEntities.value = Object.fromEntries(
+                (setup.coauthors ?? []).map(({ user }) => [user.id, user]),
+            )
+            await resetFormOnce(mapSetupToDraftContent(setup), true)
+            if (!isCurrent()) return
+            editingSetupId.value = setup.id
+        } finally {
+            if (isCurrent()) restoring.value = false
+        }
     }
 
     const initialize = async (args: { draftId?: string; edit?: Setup['id'] }) => {
@@ -220,6 +256,7 @@ const createSetupCompose = () => {
     }
 
     const clearForm = async () => {
+        const generation = ++loadGeneration
         resetEditorInteractions()
         restoring.value = true
         cancelAllUploads()
@@ -230,15 +267,24 @@ const createSetupCompose = () => {
         editingSetupId.value = null
         publishIdempotencyKey.value = crypto.randomUUID()
         await nextTick()
-        restoring.value = false
+        if (generation === loadGeneration) restoring.value = false
         void router.replace({ query: {} })
     }
 
     const publish = async (): Promise<Setup['id'] | undefined> => {
         if (publishing.value || imagesCtx.imageUploading.value) return
+        const isConflict = () => draftController.state.status === 'conflict'
+        if (isConflict()) {
+            notifyError(t('setup.compose.draftConflict.publishBlocked'))
+            return
+        }
         publishing.value = true
         try {
             await draftController.flush()
+            if (isConflict()) {
+                notifyError(t('setup.compose.draftConflict.publishBlocked'))
+                return
+            }
             draftController.requireOwner()
             const body = buildSetupPublishPayload(
                 values.value,
@@ -252,7 +298,9 @@ const createSetupCompose = () => {
                 headers: id ? undefined : { 'Idempotency-Key': publishIdempotencyKey.value },
                 body,
             })
-            await draftController.discard()
+            await draftController.discard().catch((error) => {
+                console.warn('Failed to delete draft after publish:', error)
+            })
             await clearForm()
             return response.id
         } catch (error) {
@@ -266,6 +314,52 @@ const createSetupCompose = () => {
             )
         } finally {
             publishing.value = false
+        }
+    }
+
+    const resolveConflictWithRemote = async () => {
+        if (resolvingConflict.value || publishing.value) return
+        const generation = ++loadGeneration
+        const isCurrent = () => generation === loadGeneration
+        resolvingConflict.value = true
+        restoring.value = true
+        try {
+            const remote = await draftController.resolveConflictWithRemote()
+            if (!isCurrent()) return
+            if (!remote) {
+                await clearForm()
+                return
+            }
+            const hydrated = await hydrateDraftReferences(remote.content, {
+                keepRestoring: true,
+                isCurrent,
+            })
+            if (!hydrated || !isCurrent()) return
+            editingSetupId.value = remote.setupId ?? null
+            updateRouterQuery({ draftId: remote.id, edit: remote.setupId ?? undefined })
+        } catch (error) {
+            if (!isCurrent()) return
+            console.error('Failed to resolve conflict with remote draft:', error)
+            notifyError(t('setup.compose.draftLoadFailed'))
+        } finally {
+            if (isCurrent()) restoring.value = false
+            resolvingConflict.value = false
+        }
+    }
+
+    const resolveConflictWithLocal = async () => {
+        if (resolvingConflict.value || publishing.value) return
+        resolvingConflict.value = true
+        try {
+            await draftController.resolveConflictWithLocal(
+                currentDraftContent(),
+                editingSetupId.value,
+            )
+        } catch (error) {
+            console.error('Failed to overwrite remote draft with local edits:', error)
+            notifyError(t('setup.compose.draftStatus.error'))
+        } finally {
+            resolvingConflict.value = false
         }
     }
 
@@ -311,7 +405,11 @@ const createSetupCompose = () => {
         data: drafts,
         status: draftsStatus,
         refresh: refreshDrafts,
-    } = useFetch<SetupDraftSummary[]>('/api/setup-drafts', { default: () => [], dedupe: 'defer' })
+    } = useFetch<SetupDraftSummary[]>('/api/setup-drafts', {
+        key: computed(() => `setup-drafts:${user.value?.id ?? 'anon'}`),
+        default: () => [],
+        dedupe: 'defer',
+    })
     const deleteDrafts = async (ids: string[]) => {
         for (const id of ids) {
             await requestFetch(`/api/setup-drafts/${id}`, { method: 'DELETE' })
@@ -334,10 +432,13 @@ const createSetupCompose = () => {
         changed,
         editingSetupId,
         publishing,
+        resolvingConflict: readonly(resolvingConflict),
         switchingAccount: readonly(switchingAccount),
         switchPostingAccount,
         draft,
         loadDraft,
+        resolveConflictWithRemote,
+        resolveConflictWithLocal,
         removeImage,
         removeItem,
         canUseItemPoints,

@@ -237,7 +237,7 @@ describe('Setup list image loading', () => {
         registerEndpoint('/api/setups', {
             method: 'GET',
             handler: async (event) => {
-                const url = new URL(event.node.req.url ?? '/', 'http://localhost')
+                const url = new URL(event.node?.req.url ?? '/', 'http://localhost')
                 const [page, q] = [
                     Number(url.searchParams.get('page')),
                     url.searchParams.get('q') ?? '',

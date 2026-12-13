@@ -121,16 +121,50 @@ describe('setup draft controller owner and recovery boundary', () => {
         requestFetch.mockRejectedValueOnce(denied)
         await expect(ctrl().load(id)).rejects.toBe(denied)
 
-        await recovery.saveSetupDraftRecovery(record('newer local edit', 3))
-        requestFetch.mockResolvedValueOnce({
-            ...record('older server content', 4),
+        await recovery.saveSetupDraftRecovery(record('stale local edit', 3))
+        const remoteNewer = {
+            ...record('newer server content', 4),
             createdAt: new Date(0),
             updatedAt: new Date(2),
-        })
-        await expect(ctrl().load(id)).resolves.toMatchObject({
+        }
+        const conflictCtrl = ctrl()
+        const callsBefore = requestFetch.mock.calls.length
+        requestFetch.mockResolvedValueOnce(remoteNewer)
+        await expect(conflictCtrl.load(id)).resolves.toMatchObject({
             revision: 3,
-            content: { name: 'newer local edit' },
+            content: { name: 'stale local edit' },
+            conflict: true,
         })
+        expect(conflictCtrl.conflictRemote.value).toEqual(remoteNewer)
+
+        await conflictCtrl.switchSession(id, 3, 'conflict')
+        conflictCtrl.schedule(content('further local edit'), null)
+        await conflictCtrl.flush()
+        expect(conflictCtrl.state.status).toBe('conflict')
+        expect(requestFetch).toHaveBeenCalledTimes(callsBefore + 1)
+
+        const resolvedRemote = await conflictCtrl.resolveConflictWithRemote()
+        expect(resolvedRemote).toEqual(remoteNewer)
+        expect(conflictCtrl.state).toMatchObject({ revision: 4, status: 'restored' })
+        await expect(conflictCtrl.loadRecovery(id)).resolves.toBeNull()
+
+        const overwriteCtrl = ctrl()
+        await recovery.saveSetupDraftRecovery(record('stale local edit', 3))
+        requestFetch.mockResolvedValueOnce(remoteNewer)
+        await overwriteCtrl.load(id)
+        await overwriteCtrl.switchSession(id, 3, 'conflict')
+        requestFetch.mockResolvedValueOnce(remoteNewer).mockResolvedValueOnce({ revision: 5 })
+        await overwriteCtrl.resolveConflictWithLocal(content('merged local edit'), null)
+        expect(overwriteCtrl.state).toMatchObject({ revision: 5, status: 'saved' })
+
+        // Corrupted local recovery record is removed and falls back to remote.
+        await recovery.saveSetupDraftRecovery({
+            ...record('corrupt', 3),
+            content: { invalid: true } as never,
+        })
+        requestFetch.mockResolvedValueOnce(remoteNewer)
+        await expect(ctrl().load(id)).resolves.toEqual(remoteNewer)
+        await expect(recovery.loadSetupDraftRecovery(ownerId, id)).resolves.toBeNull()
 
         const gate = Promise.withResolvers<null>()
         requestFetch.mockImplementationOnce(() => gate.promise)
@@ -195,6 +229,7 @@ describe('setup draft controller owner and recovery boundary', () => {
         await cNoPoints.discard()
         expect(requestFetch).toHaveBeenLastCalledWith(`/api/setup-drafts/${draftId}`, {
             method: 'DELETE',
+            query: { expectedRevision: 1 },
         })
         await expect(cNoPoints.loadRecovery(draftId)).resolves.toBeNull()
     })

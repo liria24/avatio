@@ -17,12 +17,77 @@ type CloudflareEvent = H3Event & {
     waitUntil?: (promise: Promise<unknown>) => void
 }
 
+const DEFAULT_HTTP_TIMEOUT_MS = 5_000
+const DEFAULT_PROVIDER_MAX_BYTES = 2 * 1024 * 1024
+const DEFAULT_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+
+const fetchBounded = async (
+    url: string,
+    options: {
+        timeoutMs?: number
+        maxBytes?: number
+        allowedHosts?: readonly string[]
+        headers?: HeadersInit
+    } = {},
+): Promise<{ status: number; ok: boolean; contentType: string | null; bytes: Uint8Array }> => {
+    if (!isSafeHttpUrl(url)) throw new Error('Unsupported URL protocol.')
+    const parsed = new URL(url)
+    if (options.allowedHosts && !options.allowedHosts.includes(parsed.hostname.toLowerCase()))
+        throw new Error('URL host is not allowed.')
+
+    const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS
+    const maxBytes = options.maxBytes ?? DEFAULT_PROVIDER_MAX_BYTES
+    const response = await fetch(url, {
+        ...(options.headers ? { headers: options.headers } : {}),
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+    })
+
+    const contentType = response.headers.get('content-type')
+    const contentLength = Number(response.headers.get('content-length') ?? 0)
+    if (Number.isFinite(contentLength) && contentLength > maxBytes)
+        throw new Error(`Upstream response exceeded ${maxBytes} bytes.`)
+
+    const reader = response.body?.getReader()
+    if (!reader) {
+        const buf = new Uint8Array(await response.arrayBuffer())
+        if (buf.byteLength > maxBytes)
+            throw new Error(`Upstream response exceeded ${maxBytes} bytes.`)
+        return { status: response.status, ok: response.ok, contentType, bytes: buf }
+    }
+
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+        while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (!value) continue
+            total += value.byteLength
+            if (total > maxBytes) {
+                await reader.cancel().catch(() => undefined)
+                throw new Error(`Upstream response exceeded ${maxBytes} bytes.`)
+            }
+            chunks.push(value)
+        }
+    } finally {
+        reader.releaseLock()
+    }
+    const bytes = new Uint8Array(total)
+    let offset = 0
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset)
+        offset += chunk.byteLength
+    }
+    return { status: response.status, ok: response.ok, contentType, bytes }
+}
+
 const getWaitUntil = (source: {
     waitUntil?: (p: Promise<unknown>) => void
     runtime?: CloudflareContextHolder
     context?: CloudflareContextHolder
 }) =>
-    source.waitUntil ??
+    source.waitUntil?.bind(source) ??
     source.runtime?.cloudflare?.context?.waitUntil?.bind(source.runtime.cloudflare.context) ??
     source.context?.cloudflare?.context?.waitUntil?.bind(source.context.cloudflare.context)
 
@@ -33,11 +98,20 @@ export const getFileStorage = (): FileStorage => {
     const files = useServerFiles()
     return {
         async importFromUrl({ sourceUrl, destinationKey }) {
-            const response = await fetch(sourceUrl)
-            if (!response.ok) throw new Error(`File import failed with status ${response.status}.`)
-            await files.upload(destinationKey, await response.blob(), {
-                contentType: response.headers.get('content-type') ?? undefined,
+            const fetched = await fetchBounded(sourceUrl, {
+                timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+                maxBytes: DEFAULT_IMPORT_MAX_BYTES,
             })
+            if (!fetched.ok) throw new Error(`File import failed with status ${fetched.status}.`)
+            if (!fetched.contentType || !fetched.contentType.toLowerCase().startsWith('image/'))
+                throw new Error('Imported file must be an image.')
+            await files.upload(
+                destinationKey,
+                new Blob([new Uint8Array(fetched.bytes)], { type: fetched.contentType }),
+                {
+                    contentType: fetched.contentType,
+                },
+            )
             return { key: destinationKey, url: await files.url(destinationKey) }
         },
     }
@@ -54,6 +128,9 @@ export const getCacheInvalidator = (event: H3Event): CacheInvalidator => {
 }
 
 export const runAfterResponse = (promise: Promise<unknown>) => {
+    const safePromise = promise.catch((error) => {
+        logger('waitUntil').error('Background task failed:', error)
+    })
     for (const resolve of [
         () => getWaitUntil(useEvent() as CloudflareEvent),
         () =>
@@ -67,24 +144,27 @@ export const runAfterResponse = (promise: Promise<unknown>) => {
         try {
             const waitUntil = resolve()
             if (waitUntil) {
-                waitUntil(promise)
+                waitUntil(safePromise)
                 return
             }
         } catch {
             // Outside request context (e.g. Cloudflare Queue consumer).
         }
     }
-    void promise.catch((error) => logger('waitUntil').error('Background task failed:', error))
+    void safePromise
 }
 
 export const providerHttpClient: ProviderHttpClient = {
     async get<T>(url: string) {
-        const response = await fetch(url)
-        const data = response.ok
-            ? (((response.headers.get('content-type') ?? '').includes('application/json')
-                  ? await response.json()
-                  : await response.text()) as T)
-            : null
-        return { status: response.status, ok: response.ok, data }
+        const fetched = await fetchBounded(url, {
+            timeoutMs: DEFAULT_HTTP_TIMEOUT_MS,
+            maxBytes: DEFAULT_PROVIDER_MAX_BYTES,
+        })
+        if (!fetched.ok) return { status: fetched.status, ok: false, data: null }
+        const text = new TextDecoder().decode(fetched.bytes)
+        const data = (fetched.contentType ?? '').includes('application/json')
+            ? (JSON.parse(text) as T)
+            : (text as T)
+        return { status: fetched.status, ok: true, data }
     },
 }

@@ -112,4 +112,43 @@ describe('SetupDraftWriter', () => {
         expect(offline.snapshot).toMatchObject({ revision: 1, status: 'saved' })
         vi.useRealTimers()
     })
+
+    it('stops immediately on non-retryable 4xx errors and caps retries for transient failures', async () => {
+        const badRequestPut = vi.fn(async () =>
+            Promise.reject(Object.assign(new Error('bad request'), { statusCode: 400 })),
+        )
+        const nonRetryable = mkWriter({
+            put: badRequestPut,
+            isRetryable: (err) => {
+                const status = (err as { statusCode?: number }).statusCode
+                return !status || status >= 500
+            },
+        })
+        nonRetryable.queue(content('invalid'), null)
+        await nonRetryable.flush()
+        expect(badRequestPut).toHaveBeenCalledTimes(1)
+        expect(nonRetryable.snapshot.status).toBe('error')
+
+        vi.useFakeTimers()
+        const serverErrorPut = vi.fn(async () =>
+            Promise.reject(Object.assign(new Error('unavailable'), { statusCode: 503 })),
+        )
+        const capped = mkWriter(
+            {
+                put: serverErrorPut,
+                isRetryable: () => true,
+            },
+            () => 10,
+        )
+        capped.queue(content('transient'), null)
+        await vi.waitFor(() => expect(serverErrorPut).toHaveBeenCalledTimes(1))
+        for (let i = 0; i < 6; i++) {
+            await vi.advanceTimersByTimeAsync(10)
+            await Promise.resolve()
+        }
+        // 1 initial attempt + 5 retries = 6 total attempts max
+        expect(serverErrorPut).toHaveBeenCalledTimes(6)
+        expect(capped.snapshot.status).toBe('error')
+        vi.useRealTimers()
+    })
 })

@@ -17,7 +17,9 @@ describe('reserved Setup root paths', () => {
         ]
         expect(derivePageRoutePolicy(pages, ['ja', 'en']).rootPaths).toEqual([
             'alias',
+            'en',
             'faq',
+            'ja',
             'legacy',
             'privacy-policy',
             'settings',

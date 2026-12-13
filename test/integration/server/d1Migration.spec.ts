@@ -596,4 +596,87 @@ describe('D1 migrations and schema contracts', () => {
             sqlite.close()
         }
     })
+
+    it('cleans setup/catalog integrity before adding unique index and image FK', () => {
+        const sqlite = migrateUpTo('20261206224812_catalog-fts5')
+        try {
+            seedSqliteUsers(sqlite, ['owner'])
+            sqlite.exec(`
+                INSERT INTO catalog_items (id) VALUES ('item-1');
+                INSERT INTO setups (id, user_id, name) VALUES ('setup-1', 'owner', 'Setup');
+                INSERT INTO setup_entries (id, item_id, setup_id, position) VALUES
+                    ('entry-b', 'item-1', 'setup-1', 1),
+                    ('entry-a', 'item-1', 'setup-1', 0);
+                INSERT INTO setup_images (stable_id, setup_id, object_key, width, height) VALUES
+                    ('stable-1', 'setup-1', 'setup/owner/a.png', 100, 100);
+                INSERT INTO setup_image_points (id, setup_id, image_id, setup_entry_id, x, y) VALUES
+                    ('pt-keep', 'setup-1', 'stable-1', 'entry-a', 0.2, 0.3),
+                    ('pt-orphan', 'setup-1', 'missing-stable', 'entry-a', 0.5, 0.5);
+                INSERT INTO publishers (id) VALUES ('pub-1');
+                INSERT INTO publisher_sources (id, publisher_id, provider_key, external_id, canonical_url, name) VALUES
+                    ('ps-1', 'pub-1', 'github', 'Owner/Repo', 'https://github.com/Owner/Repo', 'Repo'),
+                    ('ps-2', 'pub-1', 'github', 'Mixed/Col', 'https://github.com/Mixed/Col', 'Col1'),
+                    ('ps-3', 'pub-1', 'github', 'mixed/col', 'https://github.com/mixed/col', 'Col2');
+                INSERT INTO item_sources (id, item_id, provider_key, external_id, canonical_url, display_name) VALUES
+                    ('is-1', 'item-1', 'github', 'Owner/Repo', 'https://github.com/Owner/Repo', 'Repo'),
+                    ('is-2', 'item-1', 'github', 'Mixed/Col', 'https://github.com/Mixed/Col', 'Col1'),
+                    ('is-3', 'item-1', 'github', 'mixed/col', 'https://github.com/mixed/col', 'Col2');
+            `)
+            applyMigration(sqlite, '20261213071624_cleanup-setup-integrity')
+            applyMigration(sqlite, '20261213071647_security-and-integrity-hardening')
+
+            expect(qAll(sqlite, 'SELECT id FROM setup_entries')).toEqual([{ id: 'entry-a' }])
+            expect(qAll(sqlite, 'SELECT id FROM setup_image_points')).toEqual([{ id: 'pt-keep' }])
+            expect(qAll(sqlite, 'SELECT id, external_id FROM item_sources ORDER BY id')).toEqual([
+                { id: 'is-1', external_id: 'owner/repo' },
+                { id: 'is-2', external_id: 'Mixed/Col' },
+                { id: 'is-3', external_id: 'mixed/col' },
+            ])
+            expect(
+                qAll(sqlite, 'SELECT id, external_id FROM publisher_sources ORDER BY id'),
+            ).toEqual([
+                { id: 'ps-1', external_id: 'owner/repo' },
+                { id: 'ps-2', external_id: 'Mixed/Col' },
+                { id: 'ps-3', external_id: 'mixed/col' },
+            ])
+            expect(qAll(sqlite, 'PRAGMA table_info(emails)').map((r) => r.name)).toEqual(
+                expect.arrayContaining(['envelope_from', 'auth_results']),
+            )
+            expect(
+                qAll(sqlite, 'PRAGMA table_info(publisher_source_verification_challenges)').map(
+                    (r) => r.name,
+                ),
+            ).toContain('failed_attempts')
+            expect(() =>
+                sqlite
+                    .prepare(
+                        "INSERT INTO setup_entries (id, item_id, setup_id) VALUES ('dup', 'item-1', 'setup-1')",
+                    )
+                    .run(),
+            ).toThrow()
+            expect(() =>
+                sqlite
+                    .prepare(
+                        "INSERT INTO setup_image_points (id, setup_id, image_id, setup_entry_id, x, y) VALUES ('bad', 'setup-1', 'missing', 'entry-a', 0.1, 0.1)",
+                    )
+                    .run(),
+            ).toThrow()
+            fkOk(sqlite)
+        } finally {
+            sqlite.close()
+        }
+    })
+
+    it('enforces production D1 SQL size, interactive transaction, and undefined-bind limits in createTestD1', async () => {
+        const { binding, sqlite } = createTestDb()
+        try {
+            expect(() => binding.prepare('BEGIN')).toThrow(/interactive SQL transactions/i)
+            expect(() => binding.prepare('COMMIT')).toThrow(/interactive SQL transactions/i)
+            expect(() => binding.prepare('SELECT ?').bind(undefined)).toThrow(/undefined/i)
+            expect(() => binding.prepare(`SELECT '${'a'.repeat(100 * 1024)}'`)).toThrow(/100 KiB/i)
+            await expect(binding.prepare('SELECT ?').bind(null).first()).resolves.not.toBeNull()
+        } finally {
+            sqlite.close()
+        }
+    })
 })

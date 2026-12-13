@@ -16,42 +16,12 @@ export const MODAL_DIALOG_UI = {
     close: 'sm:top-6 sm:right-6',
 } as const
 
-const opts = { destroyOnClose: false } as const
-type OverlayOptions = Parameters<ReturnType<typeof useOverlay>['create']>[1]
-
-const defineOverlay =
-    <T extends Component>(component: T) =>
-    (options?: OverlayOptions) =>
-        useOverlay().create(component, { ...opts, ...options })
-
-const definePresetOverlay =
-    <T extends Component>(component: T, defaultProps: Record<string, unknown>) =>
-    (options?: OverlayOptions) => {
-        const instance = useOverlay().create(component, {
-            ...opts,
-            ...options,
-            props: { ...defaultProps, ...((options?.props as Record<string, unknown>) ?? {}) },
-        } as OverlayOptions)
-        return {
-            ...instance,
-            open: (props?: Record<string, unknown>) =>
-                (
-                    instance.open as (
-                        p?: Record<string, unknown>,
-                    ) => ReturnType<typeof instance.open>
-                )({
-                    ...defaultProps,
-                    ...props,
-                }),
-        }
-    }
-
-export const useAgreeTermsModal = defineOverlay(LazyModalAgreeTerms)
-export const useLoginModal = defineOverlay(LazyModalLogin)
-export const useFeedbackModal = defineOverlay(LazyModalFeedback)
-export const usePublishSetupCompleteModal = defineOverlay(LazyModalPublishSetupComplete)
-export const useSetupDeleteModal = defineOverlay(LazyModalSetupDelete)
-export const useReportSetupModal = definePresetOverlay(LazyModalReport, { type: 'setup' })
-export const useReportItemModal = definePresetOverlay(LazyModalReport, { type: 'item' })
-export const useReportUserModal = definePresetOverlay(LazyModalReport, { type: 'user' })
-export const useImageViewerModal = defineOverlay(LazyImageViewer)
+export const useAgreeTermsModal = defineLazyOverlay(LazyModalAgreeTerms)
+export const useLoginModal = defineLazyOverlay(LazyModalLogin)
+export const useFeedbackModal = defineLazyOverlay(LazyModalFeedback)
+export const usePublishSetupCompleteModal = defineLazyOverlay(LazyModalPublishSetupComplete)
+export const useSetupDeleteModal = defineLazyOverlay(LazyModalSetupDelete)
+export const useReportSetupModal = definePresetLazyOverlay(LazyModalReport, { type: 'setup' })
+export const useReportItemModal = definePresetLazyOverlay(LazyModalReport, { type: 'item' })
+export const useReportUserModal = definePresetLazyOverlay(LazyModalReport, { type: 'user' })
+export const useImageViewerModal = defineLazyOverlay(LazyImageViewer)

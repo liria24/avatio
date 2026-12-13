@@ -207,7 +207,9 @@ describe('real HTTP authorization and ownership', () => {
         expect([
             await statusOf('/api/admin/config', user),
             await statusOf('/api/admin/config', runtime.admin),
-        ]).toEqual([403, 200])
+            await statusOf('/api/auth/admin/list-users', user),
+            await statusOf('/api/auth/admin/list-users', runtime.admin),
+        ]).toEqual([403, 200, 404, 404])
         await runtime.db.update(users).set({ banned: true }).where(eq(users.id, banned.id))
         expect([401, 403]).toContain(await statusOf('/api/admin/config', banned))
         expect(
@@ -241,7 +243,7 @@ describe('real HTTP authorization and ownership', () => {
             expect(await statusOf(`/api/me/setups/${setup.id}`, other)).toBe(404)
             const body = { name: 'Forbidden edit', items: [{ itemId: setup.item.id }] }
             for (const v of [other, runtime.admin])
-                expect(await jsonStatus(`/api/setups/${setup.id}`, v, 'PUT', body)).toBe(403)
+                expect(await jsonStatus(`/api/setups/${setup.id}`, v, 'PUT', body)).toBe(404)
             expect(await jsonStatus(`/api/setups/${setup.id}`, owner, 'PUT', body)).toBe(200)
         },
     )
@@ -420,9 +422,16 @@ describe('real HTTP authorization and ownership', () => {
                 draftPath,
                 owner,
                 'PUT',
-                { expectedRevision: rev, setupId: null, content: draft },
+                { expectedRevision: rev, setupId: id, content: draft },
                 headers,
             )
+        expect(
+            await jsonStatus(`/api/setup-drafts/${randomUUID()}`, owner, 'PUT', {
+                expectedRevision: 0,
+                setupId: null,
+                content,
+            }),
+        ).toBe(400)
         expect([
             await saveDraft(0, { ...content, points: removed.points }),
             await saveDraft(1, { ...content, points: [] }, disabled),
@@ -451,6 +460,9 @@ describe('real HTTP authorization and ownership', () => {
         }
         expect(before.needsAgreement).toBe(true)
         expect(JSON.stringify(before)).not.toMatch(/frontmatter|nodes|Markdown/)
+        expect(await jsonStatus('/api/users/me/settings', user, 'PUT', { showNSFW: true })).toBe(
+            403,
+        )
         const path = join(runtime.root, 'content/ja/terms.md')
         const original = await readFile(path, 'utf8')
         try {
@@ -472,6 +484,9 @@ describe('real HTTP authorization and ownership', () => {
             expect(await getJson('/api/avatio/legal/status?locale=en', user)).toMatchObject({
                 needsAgreement: false,
             })
+            expect(
+                await jsonStatus('/api/users/me/settings', user, 'PUT', { showNSFW: true }),
+            ).toBe(200)
             const rows = await runtime.db.query.legalAcceptances.findMany({
                 where: { userId: user.id },
             })

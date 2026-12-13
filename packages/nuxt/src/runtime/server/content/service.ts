@@ -5,23 +5,67 @@ import { z } from 'zod'
 
 import type { AvatioContentPage, ContentSourceMetadata } from '../../content'
 
-export const contentFrontmatterSchema = z
+const safeSeoImageSchema = z
+    .string()
+    .max(2048)
+    .refine((value) => {
+        if (value.startsWith('/') && !value.startsWith('//')) return true
+        try {
+            const parsed = new URL(value)
+            return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+        } catch {
+            return false
+        }
+    }, 'ogImage must be a relative path or http/https URL.')
+
+const contentSeoSchema = z
     .object({
-        title: z.string().min(1),
-        description: z.string().optional(),
-        image: z.string().optional(),
-        updatedAt: z.iso.date().optional(),
-        effectiveDate: z.iso.date().optional(),
-        version: z.string().min(1).optional(),
-        schemaOrg: z
-            .union([z.record(z.string(), z.unknown()), z.array(z.record(z.string(), z.unknown()))])
-            .optional(),
-        sitemap: z.record(z.string(), z.unknown()).optional(),
-        robots: z.union([z.string(), z.boolean()]).optional(),
-        head: z.record(z.string(), z.unknown()).optional(),
-        seo: z.record(z.string(), z.unknown()).optional(),
+        title: z.string().max(200).optional(),
+        description: z.string().max(500).optional(),
+        ogTitle: z.string().max(200).optional(),
+        ogDescription: z.string().max(500).optional(),
+        ogImage: safeSeoImageSchema.optional(),
     })
-    .catchall(z.unknown())
+    .strict()
+
+const faqSchemaOrgSchema = z
+    .object({
+        type: z.literal('FaqPage'),
+        mainEntity: z
+            .array(
+                z
+                    .object({
+                        '@type': z.literal('Question'),
+                        name: z.string().min(1).max(500),
+                        acceptedAnswer: z
+                            .object({
+                                '@type': z.literal('Answer'),
+                                text: z.string().min(1).max(10_000),
+                            })
+                            .strict(),
+                    })
+                    .strict(),
+            )
+            .max(100),
+    })
+    .strict()
+
+export const contentFrontmatterSchema = z.object({
+    title: z.string().min(1).max(200),
+    description: z.string().max(500).optional(),
+    image: safeSeoImageSchema.optional(),
+    updatedAt: z.iso.date().optional(),
+    effectiveDate: z.iso.date().optional(),
+    version: z.string().min(1).max(64).optional(),
+    schemaOrg: faqSchemaOrgSchema.optional(),
+    robots: z
+        .union([
+            z.boolean(),
+            z.enum(['index, follow', 'noindex, nofollow', 'noindex, follow', 'index, nofollow']),
+        ])
+        .optional(),
+    seo: contentSeoSchema.optional(),
+})
 
 const provenanceSchema = z.object({
     path: z.string(),

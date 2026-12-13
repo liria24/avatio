@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { AvatioStage } from './environment.ts'
+
 export const secretDefinitions = [
     {
         key: 'NUXT_BETTER_AUTH_SECRET',
@@ -47,6 +49,20 @@ export const secretDefinitions = [
 
 export type AvatioSecretName = (typeof secretDefinitions)[number]['key']
 
+const stageRequiredSecrets: Record<AvatioStage, readonly AvatioSecretName[]> = {
+    development: ['NUXT_BETTER_AUTH_SECRET', 'TWITTER_CLIENT_SECRET'],
+    production: [
+        'NUXT_BETTER_AUTH_SECRET',
+        'TWITTER_CLIENT_SECRET',
+        'BOOTH_PROXY_URL',
+        'LIRIA_DISCORD_ENDPOINT',
+        'LIRIA_DISCORD_ACCESS_TOKEN',
+    ],
+}
+
+export const getRequiredSecretsForStage = (stage: AvatioStage): readonly AvatioSecretName[] =>
+    stageRequiredSecrets[stage]
+
 const optionalNonEmpty = z.preprocess(
     (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
     z.string().min(1).optional(),
@@ -89,14 +105,23 @@ export interface ConfigurationIssue {
 
 export const validateSecrets = (
     input: Record<string, string | undefined>,
+    stage?: AvatioStage,
 ): { success: true; value: AvatioSecrets } | { success: false; issues: ConfigurationIssue[] } => {
     const result = avatioSecretsSchema.safeParse(input)
-    if (result.success) return { success: true, value: result.data }
-    return {
-        success: false,
-        issues: result.error.issues.map((issue) => ({
-            name: issue.path.join('.') || 'configuration',
-            reason: issue.message,
-        })),
+    const issues: ConfigurationIssue[] = result.success
+        ? []
+        : result.error.issues.map((issue) => ({
+              name: issue.path.join('.') || 'configuration',
+              reason: issue.message,
+          }))
+
+    if (stage) {
+        for (const key of getRequiredSecretsForStage(stage)) {
+            if (!input[key]?.trim() && !issues.some((issue) => issue.name === key))
+                issues.push({ name: key, reason: `must be configured for ${stage}` })
+        }
     }
+
+    if (issues.length === 0 && result.success) return { success: true, value: result.data }
+    return { success: false, issues }
 }

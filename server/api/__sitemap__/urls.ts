@@ -2,10 +2,14 @@ import type { H3Event } from 'nitro/h3'
 
 import type { SitemapUrlInput } from '#sitemap/types'
 
+const SITEMAP_ENTITY_LIMIT = 5_000
+
 export default defineSitemapEventHandler(async (event: H3Event) => {
     const db = useDB()
     const [setups, users] = await Promise.all([
         db.query.setups.findMany({
+            limit: SITEMAP_ENTITY_LIMIT,
+            orderBy: { updatedAt: 'desc' },
             where: {
                 hidAt: { isNull: true },
                 public: { eq: true },
@@ -20,7 +24,12 @@ export default defineSitemapEventHandler(async (event: H3Event) => {
             },
         }),
         db.query.users.findMany({
-            where: { banned: { OR: [{ eq: false }, { isNull: true }] }, setups: true },
+            limit: SITEMAP_ENTITY_LIMIT,
+            orderBy: { updatedAt: 'desc' },
+            where: {
+                banned: { OR: [{ eq: false }, { isNull: true }] },
+                setups: { public: { eq: true }, hidAt: { isNull: true } },
+            },
             columns: { updatedAt: true, image: true, username: true },
         }),
     ])
@@ -41,7 +50,7 @@ export default defineSitemapEventHandler(async (event: H3Event) => {
         ...users.map((u): SitemapUrlInput => ({
             loc: `/@${u.username}`,
             lastmod: u.updatedAt,
-            images: u.image ? [{ loc: u.image }] : undefined,
+            images: u.image && isSafeHttpUrl(u.image) ? [{ loc: u.image }] : undefined,
             _i18nTransform: true,
         })),
     ]

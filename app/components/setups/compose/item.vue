@@ -217,6 +217,7 @@ const imagePlacementItems = computed(() =>
                                             :placeholder="
                                                 $t('setup.compose.items.shapekeyPlaceholder')
                                             "
+                                            :maxlength="64"
                                             size="sm"
                                             class="max-w-48"
                                             @keydown.enter.prevent="addKey"
@@ -289,6 +290,7 @@ const imagePlacementItems = computed(() =>
                 v-model="note"
                 :aria-label="$t('dynamicFields.noteFor', { name: item.name })"
                 :placeholder="$t('setup.compose.items.notePlaceholder')"
+                :maxlength="300"
                 autoresize
                 size="sm"
                 :rows="1"

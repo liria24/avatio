@@ -27,7 +27,6 @@ useSeo({
     description: frontmatter.value.description,
     twitterCard: 'summary_large_image',
 })
-useHead(() => frontmatter.value.head ?? {})
 useSeoMeta({
     ...frontmatter.value.seo,
     title: frontmatter.value.title,
@@ -36,10 +35,7 @@ useSeoMeta({
 useRobotsRule(computed(() => frontmatter.value.robots ?? true))
 
 if (frontmatter.value.schemaOrg) {
-    const nodes = Array.isArray(frontmatter.value.schemaOrg)
-        ? frontmatter.value.schemaOrg
-        : [frontmatter.value.schemaOrg]
-    useSchemaOrg(nodes as Parameters<typeof useSchemaOrg>[0])
+    useSchemaOrg([frontmatter.value.schemaOrg] as unknown as Parameters<typeof useSchemaOrg>[0])
 }
 </script>
 

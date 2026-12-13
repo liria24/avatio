@@ -51,4 +51,5 @@ export default authedSessionEventHandler<{ data: Notification[]; unread: number 
         ])
         return { data, unread: Number(unreadCount) }
     },
+    { rejectBannedUser: false, requireLegalAgreement: false },
 )

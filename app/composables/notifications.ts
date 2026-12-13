@@ -1,14 +1,24 @@
-export const useNotifications = createSharedComposable(() => {
-    const { loggedIn } = useUserSession()
-    const localePath = useLocalePath()
-    const { data, status, refresh } = useFetch('/api/notifications', {
-        key: 'notifications',
+export const useNotifications = () => {
+    const { user } = useUserSession()
+    const userId = computed(() => user.value?.id ?? null)
+    const syncedUserId = useState<string | null>('notifications:synced-user-id', () => userId.value)
+    const { data, status, refresh, clear } = useFetch('/api/notifications', {
+        key: computed(() => `notifications:${userId.value ?? 'anon'}`),
         dedupe: 'defer',
-        immediate: loggedIn.value,
+        immediate: Boolean(userId.value),
+        watch: false,
         default: () => ({ data: [], unread: 0 }),
         getCachedData: (key, n, ctx) =>
             ctx.cause !== 'refresh:manual' ? n.payload.data[key] : n.static.data[key],
     })
+    if (import.meta.client) {
+        watch(userId, (nextId) => {
+            if (syncedUserId.value === nextId) return
+            syncedUserId.value = nextId
+            clear()
+            if (nextId) void refresh()
+        })
+    }
     const all = computed(() => data.value.data)
     const setRead = async (id: string, read: boolean) => {
         try {
@@ -30,9 +40,5 @@ export const useNotifications = createSharedComposable(() => {
         status,
         markAsRead,
         markAsUnread: (id: string) => setRead(id, false),
-        open: (id: string, actionUrl: string | null) => {
-            void markAsRead(id)
-            if (actionUrl) void navigateTo(localePath({ path: actionUrl }))
-        },
     }
-})
+}

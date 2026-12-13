@@ -1,5 +1,27 @@
 import type { MarkdownDocument } from 'comark'
 
+export interface ContentFrontmatterFaqQuestion {
+    '@type': 'Question'
+    name: string
+    acceptedAnswer: {
+        '@type': 'Answer'
+        text: string
+    }
+}
+
+export interface ContentFrontmatterFaqSchemaOrg {
+    type: 'FaqPage'
+    mainEntity: ContentFrontmatterFaqQuestion[]
+}
+
+export interface ContentFrontmatterSeo {
+    title?: string
+    description?: string
+    ogTitle?: string
+    ogDescription?: string
+    ogImage?: string
+}
+
 export interface ContentFrontmatter {
     title: string
     description?: string
@@ -7,12 +29,9 @@ export interface ContentFrontmatter {
     updatedAt?: string
     effectiveDate?: string
     version?: string
-    schemaOrg?: Record<string, unknown> | Record<string, unknown>[]
-    sitemap?: Record<string, unknown>
+    schemaOrg?: ContentFrontmatterFaqSchemaOrg
     robots?: string | boolean
-    head?: Record<string, unknown>
-    seo?: Record<string, unknown>
-    [key: string]: unknown
+    seo?: ContentFrontmatterSeo
 }
 
 export interface ContentTocLink {

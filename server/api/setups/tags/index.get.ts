@@ -1,6 +1,6 @@
-import { asc, desc, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNull, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { setupTags } from '~~/database/schema'
+import { setups, setupTags, users } from '~~/database/schema'
 
 const query = z.object({
     q: z.string().optional(),
@@ -19,6 +19,16 @@ export default promiseEventHandler(async ({ event, db }) => {
     const data = await db
         .select({ tag: setupTags.tag, count: sql<number>`CAST(COUNT(*) AS INTEGER)` })
         .from(setupTags)
+        .innerJoin(setups, eq(setupTags.setupId, setups.id))
+        .innerJoin(users, eq(setups.userId, users.id))
+        .where(
+            and(
+                eq(setups.public, true),
+                isNull(setups.hidAt),
+                or(eq(users.banned, false), isNull(users.banned)),
+                q ? searchText(setupTags.tag, q) : undefined,
+            ),
+        )
         .groupBy(setupTags.tag)
         .limit(limit)
         .orderBy(
@@ -26,7 +36,6 @@ export default promiseEventHandler(async ({ event, db }) => {
                 orderBy === 'name' ? setupTags.tag : sql<number>`count(*)`,
             ),
         )
-        .where(q ? searchText(setupTags.tag, q) : undefined)
     applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.setups])
     return data
 })

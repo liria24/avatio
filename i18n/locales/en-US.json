@@ -313,6 +313,13 @@
                 "errorNotSaved": "Draft not saved due to an error!",
                 "currentlySaved": "Current state is saved as draft"
             },
+            "draftConflict": {
+                "title": "This draft conflicts with changes from another tab or device",
+                "description": "Autosave and publishing are paused until you resolve the conflict.",
+                "loadRemote": "Load latest server draft",
+                "overwriteWithLocal": "Overwrite with current edits",
+                "publishBlocked": "Resolve the draft conflict before publishing."
+            },
             "items": {
                 "add": "Add Item",
                 "remove": "Remove Item",

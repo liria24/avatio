@@ -14,7 +14,7 @@ export default promiseEventHandler<User[]>(async ({ event, db }) => {
         orderBy: { createdAt: 'desc' },
         where: {
             banned: { OR: [{ eq: false }, { isNull: true }] },
-            setups: true,
+            setups: { public: { eq: true }, hidAt: { isNull: true } },
             RAW: (t) => (q ? or(searchText(t.username, q), searchText(t.name, q))! : EmptyFilter),
         },
         columns: { id: true, username: true, name: true, image: true },

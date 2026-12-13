@@ -12,14 +12,16 @@ const { data: user, status: userStatus } = await useUser(username)
 if (userStatus.value === 'success' && !user.value)
     showError({ status: 404, statusText: 'User Not Found' })
 
-const links = computed(() => user.value?.links?.map((to) => ({ ...useLinkAttributes(to), to })))
+const safeLinks = computed(() => (user.value?.links ?? []).filter(isSafeHttpUrl))
+const links = computed(() => safeLinks.value.map((to) => ({ ...useLinkAttributes(to), to })))
 const banNoticeDescription = computed(() => {
     if (!user.value?.banned) return ''
     const reason = `${t('user.banReason')}: ${user.value.banReason || t('user.banReasonUnknown')}`
     if (!user.value.banExpires) return reason
-    const expires = new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }).format(
-        new Date(user.value.banExpires),
-    )
+    const expires = new Intl.DateTimeFormat(locale.value, {
+        dateStyle: 'medium',
+        timeZone: 'Asia/Tokyo',
+    }).format(new Date(user.value.banExpires))
     return `${reason} / ${t('user.banExpires')}: ${expires}`
 })
 const banActions = computed(() => [
@@ -39,7 +41,7 @@ useSeo({
     image: user.value?.image || '/ogp_2.png',
     schemaOrg: {
         webPage: { datePublished: user.value?.createdAt },
-        person: { sameAs: user.value?.links || undefined },
+        person: { sameAs: safeLinks.value.length ? safeLinks.value : undefined },
     },
 })
 </script>
@@ -112,12 +114,13 @@ useSeo({
                         class="self-end"
                     />
                     <UButton
+                        v-if="!viewer || viewer.id !== user.id"
                         :label="$t('user.reportUser')"
                         icon="mingcute:flag-3-fill"
                         variant="ghost"
                         size="sm"
                         class="self-end"
-                        @click="viewer ? reportUser.open({ userId: user.username }) : login.open()"
+                        @click="viewer ? reportUser.open({ userId: user.id }) : login.open()"
                     />
                 </div>
             </div>

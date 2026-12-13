@@ -72,8 +72,8 @@ describe('item revalidation queue plugin', () => {
             batch: { queue: 'item-revalidation-development', messages: [unfenced] },
             context: { cache: {} },
         })
-        expect(unfenced.ack).not.toHaveBeenCalled()
-        expect(unfenced.retry).toHaveBeenCalledOnce()
-        expect(log.error).toHaveBeenCalledOnce()
+        expect(unfenced.ack).toHaveBeenCalledOnce()
+        expect(unfenced.retry).not.toHaveBeenCalled()
+        expect(log.warn).toHaveBeenCalledOnce()
     })
 })

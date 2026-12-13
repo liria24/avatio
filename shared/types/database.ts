@@ -9,6 +9,7 @@ import {
 } from '@avatio/core/setups'
 import { z } from 'zod'
 
+import { httpUrlSchema } from '../utils/url'
 import type { CatalogPublisherView, SetupEntryView } from './catalog'
 
 export { itemCategorySchema, setupComposeFormSchema, setupDraftContentSchema, setupPointSchema }
@@ -127,9 +128,9 @@ export const usersUpdateSchema = z.object({
         .min(1, 'ユーザー名は 1 文字以上必要です。')
         .max(100, 'ユーザー名は最大 100 文字です。')
         .optional(),
-    image: z.string().nullable().optional(),
+    image: httpUrlSchema.nullable().optional(),
     bio: z.string().max(300, 'bio は最大 300 文字です。').nullable().optional(),
-    links: z.string().array().max(8, 'リンクは最大 8 個です。').nullable().optional(),
+    links: httpUrlSchema.array().max(8, 'リンクは最大 8 個です。').nullable().optional(),
 })
 
 const setupEntriesInsertSchema = z.object({
@@ -204,7 +205,7 @@ export const feedbacksInsertSchema = z.object({
         .string()
         .min(1, 'コメントは 1 文字以上必要です。')
         .max(1000, 'コメントは最大 1000 文字です。'),
-    contextPath: z.string().nullable().optional(),
+    contextPath: z.string().max(256, 'パスは最大 256 文字です。').nullable().optional(),
 })
 
 const reportCommentSchema = z
@@ -240,10 +241,12 @@ export const userReportsInsertSchema = z
     .refine((data) => data.spam || data.hate || data.infringe || data.badImage || data.other)
 
 export const auditActionTypeSchema = z.enum([
+    'user_create',
     'user_ban',
     'user_unban',
     'user_delete',
     'user_role_change',
+    'user_sessions_revoke',
     'user_shop_verify',
     'user_shop_unverify',
     'user_badge_grant',
@@ -253,6 +256,13 @@ export const auditActionTypeSchema = z.enum([
     'setup_delete',
     'report_resolve',
     'feedback_close',
+    'changelog_create',
+    'config_update',
+    'item_update',
+    'catalog_revalidate',
+    'email_update',
+    'email_reply',
+    'report_job_run',
     'cleanup',
     'image_upload_url_create',
     'image_upload_complete',
@@ -270,6 +280,10 @@ export const auditTargetTypeSchema = z.enum([
     'badge',
     'system',
     'image',
+    'changelog',
+    'config',
+    'item',
+    'email',
 ])
 export const auditLogsInsertSchema = z.object({
     userId: z.string().nullable().optional(),
@@ -301,6 +315,8 @@ export interface Email {
     subject: string | null
     fromAddress: string
     fromName: string | null
+    envelopeFrom?: string | null
+    authResults?: string | null
     toAddress: string
     snippet: string | null
     isRead: boolean

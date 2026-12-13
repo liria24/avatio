@@ -200,9 +200,18 @@ export const relations = defineRelations(schema, (r) => ({
     },
     setupImages: {
         setup: r.one.setups({ from: r.setupImages.setupId, to: r.setups.id, optional: false }),
+        points: r.many.setupImagePoints({
+            from: r.setupImages.stableId,
+            to: r.setupImagePoints.imageId,
+        }),
     },
     setupImagePoints: {
         setup: r.one.setups({ from: r.setupImagePoints.setupId, to: r.setups.id, optional: false }),
+        image: r.one.setupImages({
+            from: r.setupImagePoints.imageId,
+            to: r.setupImages.stableId,
+            optional: false,
+        }),
         entry: r.one.setupEntries({
             from: r.setupImagePoints.setupEntryId,
             to: r.setupEntries.id,
@@ -249,6 +258,6 @@ export const relations = defineRelations(schema, (r) => ({
         reportee: r.one.users({ from: r.userReports.reporteeId, to: r.users.id, optional: false }),
     },
     auditLogs: {
-        user: r.one.users({ from: r.auditLogs.userId, to: r.users.id, optional: false }),
+        user: r.one.users({ from: r.auditLogs.userId, to: r.users.id, optional: true }),
     },
 }))

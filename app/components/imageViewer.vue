@@ -5,10 +5,15 @@ let returnFocus: HTMLElement | null = null
 const rememberFocus = () =>
     (returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null)
 const restoreFocus = (event: Event) => {
-    if (!returnFocus?.isConnected) return
+    const target = returnFocus
+    returnFocus = null
+    if (!target?.isConnected) return
     event.preventDefault()
-    returnFocus.focus({ preventScroll: true })
+    target.focus({ preventScroll: true })
 }
+onUnmounted(() => {
+    returnFocus = null
+})
 </script>
 
 <template>
