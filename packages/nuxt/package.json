@@ -17,7 +17,7 @@
         "@avatio/core": "workspace:*",
         "@nuxt/kit": "4.7.1",
         "@nuxt/schema": "4.7.1",
-        "comark": "0.10.0",
+        "comark": "0.10.1",
         "comark-content": "0.7.0",
         "zod": "4.6.7"
     },
