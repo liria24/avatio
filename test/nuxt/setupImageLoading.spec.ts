@@ -7,7 +7,7 @@ import SetupList from '~/components/setups/list.vue'
 import { useSetupsList } from '~/composables/setup'
 import { useSetupEntrance } from '~/composables/setupEntrance'
 
-import { masonryWallStub, paginationMeta, tooltipStub } from '../helpers/vueStubs'
+import { masonryWallStub, paginationMeta, slotStub, tooltipStub } from '../helpers/vueStubs'
 
 describe('Setup list image loading', () => {
     afterEach(() => {
@@ -144,6 +144,86 @@ describe('Setup list image loading', () => {
             'lazy',
             undefined,
         ])
+        card.unmount()
+    })
+
+    it('shows skeleton for eager images without revealing delay and renders truncated username instead of relative time', async () => {
+        vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(false)
+        const eager = await mountSuspended(SetupImage, {
+            props: { src: '/hero.png' },
+            attrs: { loading: 'eager', width: 1200, height: 800, alt: 'Hero thumbnail' },
+        })
+        expect([
+            eager.attributes('data-state'),
+            eager.attributes('data-eager'),
+            eager.find('.setup-skeleton').exists(),
+            eager.find('img').classes().includes('text-transparent'),
+        ]).toEqual(['loading', 'true', true, true])
+        const heroImg = eager.find('img').element
+        Object.defineProperties(heroImg, {
+            complete: { configurable: true, value: true },
+            naturalWidth: { configurable: true, value: 1200 },
+        })
+        await eager.find('img').trigger('load')
+        expect([eager.attributes('data-state'), eager.find('.setup-skeleton').exists()]).toEqual([
+            'ready',
+            false,
+        ])
+        await eager.setProps({ src: '/broken-hero.png' })
+        expect(eager.attributes('data-state')).toBe('loading')
+        await eager.find('img').trigger('error')
+        expect([eager.attributes('data-state'), eager.find('.setup-skeleton').exists()]).toEqual([
+            'error',
+            false,
+        ])
+        eager.unmount()
+
+        const baseSetup: ReturnType<typeof useSetupsList>['setups']['value'][number] = {
+            id: 'card-footer-test',
+            name: 'Footer test',
+            createdAt: '2026-09-08T00:00:00Z',
+            public: false,
+            user: { username: 'tester', name: 'Tester With Long Name', image: null, badges: [] },
+            avatar: null,
+            images: [
+                {
+                    id: 'img-1',
+                    position: 0,
+                    url: '/card.png',
+                    objectKey: 'card.png',
+                    width: 1200,
+                    height: 800,
+                    themeColors: ['#123456'],
+                },
+            ],
+        }
+        const card = await mountSuspended(SetupLink, {
+            props: { setup: baseSetup, index: 0 },
+            global: {
+                stubs: {
+                    PopoverUser: slotStub('span'),
+                    NuxtTime: true,
+                    UAvatar: true,
+                    UTooltip: tooltipStub,
+                },
+            },
+        })
+        const nameEl = card.find('span.truncate')
+        expect([
+            nameEl.exists(),
+            nameEl.text(),
+            card.find('nuxt-time-stub').exists(),
+            card.find('time').exists(),
+            card.findAll('.min-w-0').length >= 3,
+            card.find('.shrink-0[class*="lock-fill"]').exists(),
+        ]).toEqual([true, 'Tester With Long Name', false, false, true, true])
+        await card.setProps({ setup: { ...baseSetup, public: true, images: [] } })
+        const compactNameEl = card.find('span.truncate')
+        expect([
+            compactNameEl.exists(),
+            compactNameEl.text(),
+            card.find('.shrink-0[class*="lock-fill"]').exists(),
+        ]).toEqual([true, 'Tester With Long Name', false])
         card.unmount()
     })
 
