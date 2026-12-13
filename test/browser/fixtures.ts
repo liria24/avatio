@@ -68,7 +68,12 @@ export const expectDraftStatus = (page: Page, key: keyof typeof labels.setup.com
     expect(draftStatus(page)).toHaveText(labels.setup.compose.draftStatus[key])
 export const draftIdFrom = (page: Page) => new URL(page.url()).searchParams.get('draftId')!
 export const waitHydrated = (page: Page) =>
-    page.waitForFunction('window.useNuxtApp?.().isHydrating === false')
+    page.waitForFunction(
+        () =>
+            (
+                globalThis as unknown as { useNuxtApp?: () => { isHydrating?: boolean } }
+            ).useNuxtApp?.().isHydrating === false,
+    )
 export const getJson = async <T = Record<string, unknown>>(page: Page, path: string) =>
     (await (await page.request.get(path)).json()) as T
 export const sessionUserId = async (page: Page): Promise<string | undefined> =>
