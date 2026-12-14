@@ -684,9 +684,9 @@ describe('D1 migrations and schema contracts', () => {
 
     it('migrates legacy notifications, feedbacks, and reports cleanly via expand/backfill/contract', () => {
         const [expand, backfill, contract] = [
-            '20261214094835_expand-contact-and-notifications',
-            '20261214094840_backfill-contact-and-notifications',
-            '20261214094858_contract-contact-and-notifications',
+            '20261214133647_expand-contact-and-notifications',
+            '20261214133652_backfill-contact-and-notifications',
+            '20261214133710_contract-contact-and-notifications',
         ]
         const sqlite = open(expand)
         seedSqliteUsers(sqlite, ['owner', 'reporter', 'reportee'])
@@ -713,21 +713,17 @@ describe('D1 migrations and schema contracts', () => {
         expect(
             qAll(
                 sqlite,
-                'SELECT id, idempotency_key, title, actions, banner FROM notifications ORDER BY created_at',
+                'SELECT id, idempotency_key, banner FROM notifications ORDER BY created_at',
             ),
         ).toEqual([
             {
                 id: 'n-key',
                 idempotency_key: 'admin:owner:role:admin:1',
-                title: 'admin',
-                actions: '[]',
                 banner: 0,
             },
             {
                 id: 'n-null',
                 idempotency_key: 'legacy:n-null',
-                title: 'user_unbanned',
-                actions: '[]',
                 banner: 1,
             },
         ])

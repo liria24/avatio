@@ -1,4 +1,3 @@
-import type { NotificationAction } from 'better-notif'
 import { sql } from 'drizzle-orm'
 import { foreignKey, index, integer, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
@@ -219,7 +218,7 @@ export const followUsers = snakeCase.table(
 )
 
 export interface NotificationPayload {
-    user?: { username: string | null | undefined; name: string }
+    user?: { username?: string | null; name: string }
     setup?: { id: string; name: string }
     banExpiresIn?: number
     content?: string
@@ -235,13 +234,7 @@ export const notifications = snakeCase.table(
         userId: text().notNull(),
         idempotencyKey: text().notNull(),
         type: text({ enum: notificationType }).notNull(),
-        title: text().notNull(),
-        body: text(),
         contentHash: text(),
-        actions: text({ mode: 'json' })
-            .$type<NotificationAction[]>()
-            .default(sql`'[]'`)
-            .notNull(),
         createdAt: timestamp().default(now).notNull(),
         readAt: timestamp(),
         archivedAt: timestamp(),

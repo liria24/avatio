@@ -1,9 +1,6 @@
 UPDATE `notifications`
-SET
-	`idempotency_key` = COALESCE(NULLIF(`dedupe_key`, ''), 'legacy:' || `id`),
-	`title` = COALESCE(NULLIF(TRIM(json_extract(`payload`, '$.content')), ''), `type`),
-	`actions` = COALESCE(`actions`, '[]')
-WHERE `idempotency_key` IS NULL OR `title` IS NULL;
+SET `idempotency_key` = COALESCE(NULLIF(`dedupe_key`, ''), 'legacy:' || `id`)
+WHERE `idempotency_key` IS NULL;
 --> statement-breakpoint
 UPDATE `feedbacks`
 SET

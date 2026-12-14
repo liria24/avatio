@@ -1,15 +1,14 @@
 import { z } from 'zod'
 
 type ReportState = { reportReason: string[]; comment?: string }
-type AuthClient = NonNullable<ReturnType<typeof useAuthClient>>
 
 const useReport = (
     subject: 'item' | 'setup' | 'user',
     submitReport: (
-        client: AuthClient,
+        client: AppAuthClient,
         state: ReportState,
         idempotencyKey: string,
-    ) => Promise<{ error: { message?: string } | null }>,
+    ) => Promise<{ data?: unknown; error?: { message?: string | null } | null }>,
 ) => {
     const { t } = useI18n()
     const toast = useActionToast()
@@ -29,9 +28,11 @@ const useReport = (
     const submit = async () => {
         try {
             await schema.parseAsync(state)
-            if (!client) throw new Error('Reports can only be submitted in the browser.')
-            const res = await submitReport(client, state, idempotencyKey)
-            if (res.error) throw new Error(res.error.message || 'Failed to submit report.')
+            await callAuth(
+                client,
+                (c) => submitReport(c, state, idempotencyKey),
+                'Failed to submit report.',
+            )
             toast.success(t('toast.reports.submitted'), {
                 description: t('toast.reports.submittedDescription'),
             })

@@ -275,19 +275,17 @@ export interface Email {
     receivedAt: Date
 }
 
-export const notificationTypes = [
-    'system_announcement',
-    'user_badge_granted',
-    'setup_coauthor_added',
-    'user_role_changed',
-    'user_banned',
-    'user_unbanned',
-    'user_followed',
-    'setup_created',
-] as const
-export type NotificationType = (typeof notificationTypes)[number]
+export type NotificationType =
+    | 'system_announcement'
+    | 'user_badge_granted'
+    | 'setup_coauthor_added'
+    | 'user_role_changed'
+    | 'user_banned'
+    | 'user_unbanned'
+    | 'user_followed'
+    | 'setup_created'
 export interface NotificationPayload {
-    user?: { username: string | null | undefined; name: string }
+    user?: { username?: string | null; name: string }
     setup?: { id: string; name: string }
     banExpiresIn?: number
     content?: string
@@ -297,8 +295,6 @@ export interface Notification {
     id: string
     createdAt: Date
     type: NotificationType
-    title: string
-    body: string | null
     readAt: Date | null
     archivedAt: Date | null
     payload: NotificationPayload

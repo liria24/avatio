@@ -87,7 +87,6 @@ describe('better-notif and better-contact integration', () => {
                 idempotencyKey: 'role:admin:1',
                 notification: {
                     type: 'user_role_changed',
-                    title: 'Role changed',
                     payload: { content: 'admin' },
                     actionUrl: '/@user_notif_user',
                     banner: true,
@@ -102,7 +101,6 @@ describe('better-notif and better-contact integration', () => {
                 idempotencyKey: 'role:admin:1',
                 notification: {
                     type: 'user_role_changed',
-                    title: 'Role changed',
                     payload: { content: 'admin' },
                     actionUrl: '/@user_notif_user',
                     banner: true,
@@ -117,7 +115,6 @@ describe('better-notif and better-contact integration', () => {
                 idempotencyKey: 'role:admin:1',
                 notification: {
                     type: 'user_role_changed',
-                    title: 'Different title',
                     payload: { content: 'user' },
                 },
             },
@@ -127,6 +124,37 @@ describe('better-notif and better-contact integration', () => {
             status: 'failed',
             error: { code: 'NOTIFICATION_IDEMPOTENCY_CONFLICT' },
         })
+
+        // Plain-object undefined optional properties (e.g. indefinite ban payload) normalize cleanly.
+        const banWithUndefined = await auth.api.sendNotification({
+            body: {
+                recipients: [otherUser.id],
+                idempotencyKey: 'ban:1',
+                notification: {
+                    type: 'user_banned',
+                    payload: { content: 'spam', banExpiresIn: undefined },
+                },
+            },
+        })
+        expect(banWithUndefined.results[0]).toMatchObject({
+            userId: otherUser.id,
+            status: 'created',
+            notification: {
+                type: 'user_banned',
+                payload: { content: 'spam' },
+            },
+        })
+        const banDedup = await auth.api.sendNotification({
+            body: {
+                recipients: [otherUser.id],
+                idempotencyKey: 'ban:1',
+                notification: {
+                    type: 'user_banned',
+                    payload: { content: 'spam' },
+                },
+            },
+        })
+        expect(banDedup.results[0]).toMatchObject({ userId: otherUser.id, status: 'duplicate' })
 
         const listRes = await authRequest(auth, '/notification/list?limit=50&archived=unarchived', {
             method: 'GET',

@@ -8,13 +8,20 @@ const { data, refresh } = await useAsyncData(
     async () => {
         if (!client) return []
         const state = statusFilter.value
-        const res = await client.contact.feedback.list({
-            filters: state ? [{ field: 'state', operator: 'eq', value: state }] : undefined,
-            orderBy: { field: 'createdAt', direction: 'desc' },
-            limit: 100,
-        })
-        if (res.error) throw new Error(res.error.message || 'Failed to load feedbacks.')
-        return res.data.records
+        return (
+            await callAuth(
+                client,
+                (c) =>
+                    c.contact.feedback.list({
+                        filters: state
+                            ? [{ field: 'state', operator: 'eq', value: state }]
+                            : undefined,
+                        orderBy: { field: 'createdAt', direction: 'desc' },
+                        limit: 100,
+                    }),
+                'Failed to load feedbacks.',
+            )
+        ).records
     },
     {
         server: false,

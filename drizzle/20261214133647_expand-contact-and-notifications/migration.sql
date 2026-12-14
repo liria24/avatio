@@ -1,9 +1,6 @@
 ALTER TABLE `notifications` ADD `archived_at` integer;--> statement-breakpoint
 ALTER TABLE `notifications` ADD `idempotency_key` text;--> statement-breakpoint
-ALTER TABLE `notifications` ADD `title` text;--> statement-breakpoint
-ALTER TABLE `notifications` ADD `body` text;--> statement-breakpoint
 ALTER TABLE `notifications` ADD `content_hash` text;--> statement-breakpoint
-ALTER TABLE `notifications` ADD `actions` text DEFAULT '[]' NOT NULL;--> statement-breakpoint
 ALTER TABLE `feedbacks` ADD `user_id` text;--> statement-breakpoint
 ALTER TABLE `feedbacks` ADD `updated_at` integer;--> statement-breakpoint
 ALTER TABLE `feedbacks` ADD `state` text DEFAULT 'open' NOT NULL;--> statement-breakpoint

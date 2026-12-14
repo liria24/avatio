@@ -14,7 +14,7 @@ CREATE TABLE `__new_feedbacks` (
 	CONSTRAINT `feedbacks_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE SET NULL
 );
 --> statement-breakpoint
-INSERT INTO `__new_feedbacks`(`id`, `user_id`, `created_at`, `updated_at`, `fingerprint`, `comment`, `context_path`, `state`, `revision`, `submission_token`, `submission_fingerprint`) SELECT `id`, `user_id`, `created_at`, `updated_at`, `fingerprint`, `comment`, `context_path`, `state`, `revision`, `submission_token`, `submission_fingerprint` FROM `feedbacks`;--> statement-breakpoint
+INSERT INTO `__new_feedbacks`(`id`, `created_at`, `fingerprint`, `comment`, `context_path`, `user_id`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint`) SELECT `id`, `created_at`, `fingerprint`, `comment`, `context_path`, `user_id`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint` FROM `feedbacks`;--> statement-breakpoint
 DROP TABLE `feedbacks`;--> statement-breakpoint
 ALTER TABLE `__new_feedbacks` RENAME TO `feedbacks`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
@@ -37,7 +37,7 @@ CREATE TABLE `__new_item_reports` (
 	CONSTRAINT `item_reports_reporter_id_fkey` FOREIGN KEY (`reporter_id`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 --> statement-breakpoint
-INSERT INTO `__new_item_reports`(`id`, `created_at`, `updated_at`, `reporter_id`, `comment`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `catalog_item_id`, `name_error`, `irrelevant`, `other`) SELECT `id`, `created_at`, `updated_at`, `reporter_id`, `comment`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `catalog_item_id`, `name_error`, `irrelevant`, `other` FROM `item_reports`;--> statement-breakpoint
+INSERT INTO `__new_item_reports`(`id`, `created_at`, `reporter_id`, `comment`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `catalog_item_id`, `name_error`, `irrelevant`, `other`) SELECT `id`, `created_at`, `reporter_id`, `comment`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `catalog_item_id`, `name_error`, `irrelevant`, `other` FROM `item_reports`;--> statement-breakpoint
 DROP TABLE `item_reports`;--> statement-breakpoint
 ALTER TABLE `__new_item_reports` RENAME TO `item_reports`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
@@ -62,7 +62,7 @@ CREATE TABLE `__new_setup_reports` (
 	CONSTRAINT `setup_reports_setup_id_fkey` FOREIGN KEY (`setup_id`) REFERENCES `setups`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 --> statement-breakpoint
-INSERT INTO `__new_setup_reports`(`id`, `created_at`, `updated_at`, `reporter_id`, `comment`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `setup_id`, `spam`, `hate`, `infringe`, `bad_image`, `other`) SELECT `id`, `created_at`, `updated_at`, `reporter_id`, `comment`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `setup_id`, `spam`, `hate`, `infringe`, `bad_image`, `other` FROM `setup_reports`;--> statement-breakpoint
+INSERT INTO `__new_setup_reports`(`id`, `created_at`, `reporter_id`, `comment`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `setup_id`, `spam`, `hate`, `infringe`, `bad_image`, `other`) SELECT `id`, `created_at`, `reporter_id`, `comment`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `setup_id`, `spam`, `hate`, `infringe`, `bad_image`, `other` FROM `setup_reports`;--> statement-breakpoint
 DROP TABLE `setup_reports`;--> statement-breakpoint
 ALTER TABLE `__new_setup_reports` RENAME TO `setup_reports`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
@@ -87,7 +87,7 @@ CREATE TABLE `__new_user_reports` (
 	CONSTRAINT `user_reports_reportee_id_fkey` FOREIGN KEY (`reportee_id`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 --> statement-breakpoint
-INSERT INTO `__new_user_reports`(`id`, `created_at`, `updated_at`, `reporter_id`, `comment`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `reportee_id`, `spam`, `hate`, `infringe`, `bad_image`, `other`) SELECT `id`, `created_at`, `updated_at`, `reporter_id`, `comment`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `reportee_id`, `spam`, `hate`, `infringe`, `bad_image`, `other` FROM `user_reports`;--> statement-breakpoint
+INSERT INTO `__new_user_reports`(`id`, `created_at`, `reporter_id`, `comment`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `reportee_id`, `spam`, `hate`, `infringe`, `bad_image`, `other`) SELECT `id`, `created_at`, `reporter_id`, `comment`, `updated_at`, `state`, `revision`, `submission_token`, `submission_fingerprint`, `reportee_id`, `spam`, `hate`, `infringe`, `bad_image`, `other` FROM `user_reports`;--> statement-breakpoint
 DROP TABLE `user_reports`;--> statement-breakpoint
 ALTER TABLE `__new_user_reports` RENAME TO `user_reports`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
@@ -97,10 +97,7 @@ CREATE TABLE `__new_notifications` (
 	`user_id` text NOT NULL,
 	`idempotency_key` text NOT NULL,
 	`type` text NOT NULL,
-	`title` text NOT NULL,
-	`body` text,
 	`content_hash` text,
-	`actions` text DEFAULT '[]' NOT NULL,
 	`created_at` integer DEFAULT (unixepoch() * 1000) NOT NULL,
 	`read_at` integer,
 	`archived_at` integer,
@@ -110,7 +107,7 @@ CREATE TABLE `__new_notifications` (
 	CONSTRAINT `notifications_user_id_fkey` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON UPDATE CASCADE ON DELETE CASCADE
 );
 --> statement-breakpoint
-INSERT INTO `__new_notifications`(`id`, `created_at`, `user_id`, `type`, `read_at`, `archived_at`, `payload`, `action_url`, `banner`, `idempotency_key`, `title`, `body`, `content_hash`, `actions`) SELECT `id`, `created_at`, `user_id`, `type`, `read_at`, `archived_at`, `payload`, `action_url`, `banner`, `idempotency_key`, `title`, `body`, `content_hash`, `actions` FROM `notifications`;--> statement-breakpoint
+INSERT INTO `__new_notifications`(`id`, `created_at`, `user_id`, `type`, `read_at`, `archived_at`, `payload`, `action_url`, `banner`, `idempotency_key`, `content_hash`) SELECT `id`, `created_at`, `user_id`, `type`, `read_at`, `archived_at`, `payload`, `action_url`, `banner`, `idempotency_key`, `content_hash` FROM `notifications`;--> statement-breakpoint
 DROP TABLE `notifications`;--> statement-breakpoint
 ALTER TABLE `__new_notifications` RENAME TO `notifications`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint

@@ -23,6 +23,14 @@ const notifLog = logger('better-notif')
 const contactLog = logger('better-contact')
 const feedbackLog = logger('feedback')
 
+function fail(
+    status: ConstructorParameters<typeof APIError>[0],
+    code: string,
+    message: string,
+): never {
+    throw new APIError(status, { code, message })
+}
+
 const defaultGetEvent = (): H3Event | null => {
     try {
         return useEvent()
@@ -36,48 +44,23 @@ const defaultGetEvent = (): H3Event | null => {
     }
 }
 
-interface SessionUserFlags {
-    id: string
-    role?: string | null
-    banned?: boolean | null
-}
-
-const readSessionUser = (session: ContactSession): SessionUserFlags | null => {
-    if (!session?.user?.id) return null
-    const raw = session.user as { id: string; role?: unknown; banned?: unknown }
-    return {
-        id: raw.id,
-        role: typeof raw.role === 'string' ? raw.role : null,
-        banned: typeof raw.banned === 'boolean' ? raw.banned : null,
-    }
-}
-
-const isAdminSession = (session: ContactSession) => {
-    const user = readSessionUser(session)
-    return Boolean(user && !user.banned && user.role === 'admin')
-}
+const isAdminSession = (session: ContactSession) =>
+    Boolean(session && !session.user.banned && session.user.role === 'admin')
 
 const requireActiveReporter = (session: ContactSession): string => {
-    const user = readSessionUser(session)
-    if (!user)
-        throw new APIError('UNAUTHORIZED', {
-            code: 'UNAUTHORIZED',
-            message: 'Authentication required.',
-        })
-    if (user.banned)
-        throw new APIError('FORBIDDEN', {
-            code: 'FORBIDDEN',
-            message: 'Banned users cannot submit reports.',
-        })
-    return user.id
+    if (!session) fail('UNAUTHORIZED', 'UNAUTHORIZED', 'Authentication required.')
+    if (session.user.banned) fail('FORBIDDEN', 'FORBIDDEN', 'Banned users cannot submit reports.')
+    return session.user.id
 }
 
-const getErrorStatusCode = (error: unknown): number | undefined => {
-    if (typeof error !== 'object' || error === null) return undefined
-    if ('statusCode' in error && typeof error.statusCode === 'number') return error.statusCode
-    if ('status' in error && typeof error.status === 'number') return error.status
-    return undefined
-}
+const getErrorStatusCode = (error: unknown): number | undefined =>
+    typeof error === 'object' && error !== null
+        ? 'statusCode' in error && typeof error.statusCode === 'number'
+            ? error.statusCode
+            : 'status' in error && typeof error.status === 'number'
+              ? error.status
+              : undefined
+        : undefined
 
 const sanitizedString = (schema: z.ZodString) =>
     z
@@ -85,12 +68,20 @@ const sanitizedString = (schema: z.ZodString) =>
         .transform((value) => sanitizeObject(value))
         .pipe(schema)
 
+const requireAnyReason = (keys: readonly string[]) =>
+    z.record(z.string(), z.unknown()).refine((data) => keys.some((key) => Boolean(data[key])), {
+        message: 'At least one report reason is required.',
+    })
+
+const boolFlag = { type: 'boolean', required: true, defaultValue: false } as const
+const requiredId = { type: 'string', required: true, validate: z.string().min(1) } as const
+const spamReasonKeys = ['spam', 'hate', 'infringe', 'badImage', 'other'] as const
 const spamReasonFields = {
-    spam: { type: 'boolean', required: true, defaultValue: false },
-    hate: { type: 'boolean', required: true, defaultValue: false },
-    infringe: { type: 'boolean', required: true, defaultValue: false },
-    badImage: { type: 'boolean', required: true, defaultValue: false },
-    other: { type: 'boolean', required: true, defaultValue: false },
+    spam: boolFlag,
+    hate: boolFlag,
+    infringe: boolFlag,
+    badImage: boolFlag,
+    other: boolFlag,
     comment: {
         type: 'string',
         required: false,
@@ -99,18 +90,8 @@ const spamReasonFields = {
 } as const
 
 const notificationPayloadSchema = z.object({
-    user: z
-        .object({
-            username: z.string().nullable().optional(),
-            name: z.string(),
-        })
-        .optional(),
-    setup: z
-        .object({
-            id: z.string(),
-            name: z.string(),
-        })
-        .optional(),
+    user: z.object({ username: z.string().nullable().optional(), name: z.string() }).optional(),
+    setup: z.object({ id: z.string(), name: z.string() }).optional(),
     banExpiresIn: z.number().optional(),
     content: z.string().optional(),
     customTranslations: z
@@ -179,67 +160,62 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
             fallbackSecret: runtime?.fingerprintSecret,
         })
 
-    const enforceReportLegalAgreement = async (db: AppDatabase, userId: string) => {
-        if (runtime?.skipLegalCheck) return
-        const event = resolveEvent()
-        if (!event) return
-        try {
-            const { assertLegalAgreement } = await import('./legal')
-            await assertLegalAgreement(event, db, userId)
-        } catch (error) {
-            if (error instanceof APIError) throw error
-            if (getErrorStatusCode(error) === 503)
-                throw new APIError('SERVICE_UNAVAILABLE', {
-                    message:
-                        error instanceof Error
-                            ? error.message
-                            : 'Legal documents are temporarily unavailable.',
-                })
-            throw new APIError('FORBIDDEN', {
-                code: 'LEGAL_AGREEMENT_REQUIRED',
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : 'You must agree to the latest legal documents before continuing.',
-            })
+    const prepareReport = async (session: ContactSession) => {
+        const userId = requireActiveReporter(session)
+        const db = await resolveDb()
+        if (!runtime?.skipLegalCheck) {
+            const event = resolveEvent()
+            if (event) {
+                try {
+                    const { assertLegalAgreement } = await import('./legal')
+                    await assertLegalAgreement(event, db, userId)
+                } catch (error) {
+                    if (error instanceof APIError) throw error
+                    const message = error instanceof Error ? error.message : undefined
+                    if (getErrorStatusCode(error) === 503)
+                        fail(
+                            'SERVICE_UNAVAILABLE',
+                            'SERVICE_UNAVAILABLE',
+                            message ?? 'Legal documents are temporarily unavailable.',
+                        )
+                    fail(
+                        'FORBIDDEN',
+                        'LEGAL_AGREEMENT_REQUIRED',
+                        message ??
+                            'You must agree to the latest legal documents before continuing.',
+                    )
+                }
+            }
         }
+        return { userId, db }
     }
 
-    const logReportTransition = async (
-        kind: 'item' | 'setup' | 'user',
+    const checkReport = async (
         session: ContactSession,
-        record: { id: string; state: string } | null,
+        targetName: string,
+        entity: string,
+        load: (
+            userId: string,
+            db: AppDatabase,
+        ) => Promise<readonly [target: unknown, duplicate: unknown, self?: boolean]>,
     ) => {
-        if (!record) return
-        const { default: createAuditLog } = await import('./createAuditLog')
-        await createAuditLog(await resolveDb(), {
-            userId: readSessionUser(session)?.id ?? null,
-            action: 'report_resolve',
-            targetType: 'report',
-            targetId: `${kind}:${record.id}`,
-            details: JSON.stringify({
-                state: record.state,
-                isResolved: record.state === 'resolved',
-            }),
-        })
-    }
-
-    const reportListConfig = (targetField: 'catalogItemId' | 'setupId' | 'reporteeId') =>
-        ({
-            filters: ['state', 'userId', targetField, 'createdAt'],
-            orderBy: ['createdAt', 'updatedAt'],
-            count: true,
-        }) as const
-
-    const reportAccess = {
-        create: ({ session }: { session: ContactSession }) => {
-            requireActiveReporter(session)
-            return true
-        },
-        list: ({ session }: { session: ContactSession }) =>
-            isAdminSession(session) ? { where: [] } : (false as const),
-        read: ({ session }: { session: ContactSession }) => isAdminSession(session),
-        transition: ({ session }: { session: ContactSession }) => isAdminSession(session),
+        const { userId, db } = await prepareReport(session)
+        const [target, duplicate, self] = await load(userId, db)
+        if (!target) fail('NOT_FOUND', 'NOT_FOUND', `${targetName} not found.`)
+        if (self)
+            fail(
+                'BAD_REQUEST',
+                'CONTACT_SELF_REPORT',
+                entity === 'user'
+                    ? 'You cannot report yourself.'
+                    : `You cannot report your own ${entity}.`,
+            )
+        if (duplicate)
+            fail(
+                'CONFLICT',
+                'CONTACT_DUPLICATE_REPORT',
+                `You already have an unresolved report for this ${entity}.`,
+            )
     }
 
     return contact({
@@ -257,17 +233,72 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
             } catch (error) {
                 if (error instanceof APIError) throw error
                 if (getErrorStatusCode(error) === 429)
-                    throw new APIError('TOO_MANY_REQUESTS', {
-                        code: 'CONTACT_RATE_LIMIT',
-                        message: 'Too many requests. Please try again later.',
-                    })
-                throw new APIError('INTERNAL_SERVER_ERROR', {
-                    message: 'Rate limit service unavailable.',
-                })
+                    fail(
+                        'TOO_MANY_REQUESTS',
+                        'CONTACT_RATE_LIMIT',
+                        'Too many requests. Please try again later.',
+                    )
+                fail(
+                    'INTERNAL_SERVER_ERROR',
+                    'INTERNAL_SERVER_ERROR',
+                    'Rate limit service unavailable.',
+                )
             }
         },
         onHookError: ({ model, id, hook, error }) => {
             contactLog.error('Contact hook failed', { model, id, hook, error })
+        },
+        defaults: {
+            schema: {
+                fields: {
+                    userId: {
+                        fieldName: 'reporterId',
+                        references: { model: 'user', field: 'id', onDelete: 'cascade' },
+                    },
+                },
+            },
+            states: {
+                open: { default: true },
+                resolved: {},
+            },
+            list: {
+                orderBy: ['createdAt', 'updatedAt'],
+                count: true,
+            },
+            access: {
+                create: ({ session }) => {
+                    requireActiveReporter(session)
+                    return true
+                },
+                list: ({ session }) => (isAdminSession(session) ? { where: [] } : false),
+                read: ({ session }) => isAdminSession(session),
+                transition: ({ session }) => isAdminSession(session),
+            },
+            hooks: {
+                transition: {
+                    after: async ({ model, session, record }) => {
+                        if (!record) return
+                        const { default: createAuditLog } = await import('./createAuditLog')
+                        const isFeedback = model === 'feedback'
+                        await createAuditLog(await resolveDb(), {
+                            userId: session?.user.id ?? null,
+                            action: isFeedback ? 'feedback_close' : 'report_resolve',
+                            targetType: isFeedback ? 'feedback' : 'report',
+                            targetId: isFeedback
+                                ? record.id
+                                : `${model.replace('_report', '')}:${record.id}`,
+                            details: JSON.stringify(
+                                isFeedback
+                                    ? { state: record.state, isClosed: record.state === 'closed' }
+                                    : {
+                                          state: record.state,
+                                          isResolved: record.state === 'resolved',
+                                      },
+                            ),
+                        })
+                    },
+                },
+            },
         },
         models: {
             feedback: {
@@ -301,287 +332,126 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
                 idempotency: {
                     anonymousScope: ({ headers }) => resolveFingerprint(headers),
                 },
-                list: {
-                    filters: ['state', 'createdAt', 'fingerprint'],
-                    orderBy: ['createdAt', 'updatedAt'],
-                    count: true,
-                },
+                list: { filters: ['state', 'createdAt', 'fingerprint'] },
                 states: {
                     open: { default: true },
                     closed: {},
                 },
-                access: {
-                    create: () => true,
-                    list: ({ session }) => (isAdminSession(session) ? { where: [] } : false),
-                    read: ({ session }) => isAdminSession(session),
-                    transition: ({ session }) => isAdminSession(session),
-                },
+                access: { create: () => true },
                 hooks: {
                     create: {
                         after: ({ record }) => {
                             if (record) feedbackLog.log(`Feedback created: ${record.fingerprint}`)
                         },
                     },
-                    transition: {
-                        after: async ({ session, record }) => {
-                            if (!record) return
-                            const { default: createAuditLog } = await import('./createAuditLog')
-                            await createAuditLog(await resolveDb(), {
-                                userId: readSessionUser(session)?.id ?? null,
-                                action: 'feedback_close',
-                                targetType: 'feedback',
-                                targetId: record.id,
-                                details: JSON.stringify({
-                                    state: record.state,
-                                    isClosed: record.state === 'closed',
-                                }),
-                            })
-                        },
-                    },
                 },
             },
             item_report: {
-                schema: {
-                    modelName: 'itemReport',
-                    fields: {
-                        userId: {
-                            fieldName: 'reporterId',
-                            references: { model: 'user', field: 'id', onDelete: 'cascade' },
-                        },
-                    },
-                },
+                schema: { modelName: 'itemReport' },
                 fields: {
-                    catalogItemId: {
-                        type: 'string',
-                        required: true,
-                        validate: z.string().min(1),
-                    },
-                    nameError: { type: 'boolean', required: true, defaultValue: false },
-                    irrelevant: { type: 'boolean', required: true, defaultValue: false },
-                    other: { type: 'boolean', required: true, defaultValue: false },
+                    catalogItemId: requiredId,
+                    nameError: boolFlag,
+                    irrelevant: boolFlag,
+                    other: boolFlag,
                     comment: spamReasonFields.comment,
                 },
-                list: reportListConfig('catalogItemId'),
-                states: {
-                    open: { default: true },
-                    resolved: {},
-                },
-                access: reportAccess,
+                validate: requireAnyReason(['nameError', 'irrelevant', 'other']),
+                list: { filters: ['state', 'userId', 'catalogItemId', 'createdAt'] },
                 hooks: {
                     create: {
-                        before: async ({ session, changes }) => {
-                            const userId = requireActiveReporter(session)
-                            const db = await resolveDb()
-                            await enforceReportLegalAgreement(db, userId)
-                            if (!changes.nameError && !changes.irrelevant && !changes.other)
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_VALIDATION',
-                                    message: 'At least one report reason is required.',
-                                })
-                            const itemId = changes.catalogItemId
-                            if (!itemId)
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_VALIDATION',
-                                    message: 'Catalog item ID is required.',
-                                })
-                            const [item, duplicate] = await Promise.all([
-                                db.query.catalogItems.findFirst({
-                                    where: { id: { eq: itemId } },
-                                    columns: { id: true },
-                                }),
-                                db.query.itemReports.findFirst({
-                                    where: {
-                                        reporterId: { eq: userId },
-                                        catalogItemId: { eq: itemId },
-                                        state: { eq: 'open' },
-                                    },
-                                    columns: { id: true },
-                                }),
-                            ])
-                            if (!item)
-                                throw new APIError('NOT_FOUND', {
-                                    code: 'NOT_FOUND',
-                                    message: 'Catalog item not found.',
-                                })
-                            if (duplicate)
-                                throw new APIError('CONFLICT', {
-                                    code: 'CONTACT_DUPLICATE_REPORT',
-                                    message: 'You already have an unresolved report for this item.',
-                                })
-                        },
-                    },
-                    transition: {
-                        after: ({ session, record }) =>
-                            logReportTransition('item', session, record),
+                        before: ({ session, changes }) =>
+                            checkReport(session, 'Catalog item', 'item', (userId, db) =>
+                                Promise.all([
+                                    db.query.catalogItems.findFirst({
+                                        where: { id: { eq: changes.catalogItemId } },
+                                        columns: { id: true },
+                                    }),
+                                    db.query.itemReports.findFirst({
+                                        where: {
+                                            reporterId: { eq: userId },
+                                            catalogItemId: { eq: changes.catalogItemId },
+                                            state: { eq: 'open' },
+                                        },
+                                        columns: { id: true },
+                                    }),
+                                ]),
+                            ),
                     },
                 },
             },
             setup_report: {
-                schema: {
-                    modelName: 'setupReport',
-                    fields: {
-                        userId: {
-                            fieldName: 'reporterId',
-                            references: { model: 'user', field: 'id', onDelete: 'cascade' },
-                        },
-                    },
-                },
+                schema: { modelName: 'setupReport' },
                 fields: {
-                    setupId: {
-                        type: 'string',
-                        required: true,
-                        validate: z.string().min(1),
-                    },
+                    setupId: requiredId,
                     ...spamReasonFields,
                 },
-                list: reportListConfig('setupId'),
-                states: {
-                    open: { default: true },
-                    resolved: {},
-                },
-                access: reportAccess,
+                validate: requireAnyReason(spamReasonKeys),
+                list: { filters: ['state', 'userId', 'setupId', 'createdAt'] },
                 hooks: {
                     create: {
-                        before: async ({ session, changes }) => {
-                            const userId = requireActiveReporter(session)
-                            const db = await resolveDb()
-                            await enforceReportLegalAgreement(db, userId)
-                            if (
-                                !changes.spam &&
-                                !changes.hate &&
-                                !changes.infringe &&
-                                !changes.badImage &&
-                                !changes.other
-                            )
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_VALIDATION',
-                                    message: 'At least one report reason is required.',
-                                })
-                            const setupId = changes.setupId
-                            if (!setupId)
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_VALIDATION',
-                                    message: 'Setup ID is required.',
-                                })
-                            const [setup, duplicate] = await Promise.all([
-                                db.query.setups.findFirst({
-                                    where: { id: { eq: setupId } },
-                                    columns: { id: true, userId: true, public: true, hidAt: true },
-                                }),
-                                db.query.setupReports.findFirst({
-                                    where: {
-                                        reporterId: { eq: userId },
-                                        setupId: { eq: setupId },
-                                        state: { eq: 'open' },
-                                    },
-                                    columns: { id: true },
-                                }),
-                            ])
-                            if (!setup || setup.hidAt || (!setup.public && setup.userId !== userId))
-                                throw new APIError('NOT_FOUND', {
-                                    code: 'NOT_FOUND',
-                                    message: 'Setup not found.',
-                                })
-                            if (setup.userId === userId)
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_SELF_REPORT',
-                                    message: 'You cannot report your own setup.',
-                                })
-                            if (duplicate)
-                                throw new APIError('CONFLICT', {
-                                    code: 'CONTACT_DUPLICATE_REPORT',
-                                    message:
-                                        'You already have an unresolved report for this setup.',
-                                })
-                        },
-                    },
-                    transition: {
-                        after: ({ session, record }) =>
-                            logReportTransition('setup', session, record),
+                        before: ({ session, changes }) =>
+                            checkReport(session, 'Setup', 'setup', async (userId, db) => {
+                                const [setup, duplicate] = await Promise.all([
+                                    db.query.setups.findFirst({
+                                        where: { id: { eq: changes.setupId } },
+                                        columns: {
+                                            id: true,
+                                            userId: true,
+                                            public: true,
+                                            hidAt: true,
+                                        },
+                                    }),
+                                    db.query.setupReports.findFirst({
+                                        where: {
+                                            reporterId: { eq: userId },
+                                            setupId: { eq: changes.setupId },
+                                            state: { eq: 'open' },
+                                        },
+                                        columns: { id: true },
+                                    }),
+                                ])
+                                const visible =
+                                    setup &&
+                                    !setup.hidAt &&
+                                    (setup.public || setup.userId === userId)
+                                return [
+                                    visible,
+                                    duplicate,
+                                    Boolean(visible && setup.userId === userId),
+                                ]
+                            }),
                     },
                 },
             },
             user_report: {
-                schema: {
-                    modelName: 'userReport',
-                    fields: {
-                        userId: {
-                            fieldName: 'reporterId',
-                            references: { model: 'user', field: 'id', onDelete: 'cascade' },
-                        },
-                    },
-                },
+                schema: { modelName: 'userReport' },
                 fields: {
-                    reporteeId: {
-                        type: 'string',
-                        required: true,
-                        validate: z.string().min(1),
-                    },
+                    reporteeId: requiredId,
                     ...spamReasonFields,
                 },
-                list: reportListConfig('reporteeId'),
-                states: {
-                    open: { default: true },
-                    resolved: {},
-                },
-                access: reportAccess,
+                validate: requireAnyReason(spamReasonKeys),
+                list: { filters: ['state', 'userId', 'reporteeId', 'createdAt'] },
                 hooks: {
                     create: {
-                        before: async ({ session, changes }) => {
-                            const userId = requireActiveReporter(session)
-                            const db = await resolveDb()
-                            await enforceReportLegalAgreement(db, userId)
-                            if (
-                                !changes.spam &&
-                                !changes.hate &&
-                                !changes.infringe &&
-                                !changes.badImage &&
-                                !changes.other
-                            )
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_VALIDATION',
-                                    message: 'At least one report reason is required.',
-                                })
-                            const reporteeId = changes.reporteeId
-                            if (!reporteeId)
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_VALIDATION',
-                                    message: 'Target user ID is required.',
-                                })
-                            if (reporteeId === userId)
-                                throw new APIError('BAD_REQUEST', {
-                                    code: 'CONTACT_SELF_REPORT',
-                                    message: 'You cannot report yourself.',
-                                })
-                            const [targetUser, duplicate] = await Promise.all([
-                                db.query.users.findFirst({
-                                    where: { id: { eq: reporteeId } },
-                                    columns: { id: true },
-                                }),
-                                db.query.userReports.findFirst({
-                                    where: {
-                                        reporterId: { eq: userId },
-                                        reporteeId: { eq: reporteeId },
-                                        state: { eq: 'open' },
-                                    },
-                                    columns: { id: true },
-                                }),
-                            ])
-                            if (!targetUser)
-                                throw new APIError('NOT_FOUND', {
-                                    code: 'NOT_FOUND',
-                                    message: 'User not found.',
-                                })
-                            if (duplicate)
-                                throw new APIError('CONFLICT', {
-                                    code: 'CONTACT_DUPLICATE_REPORT',
-                                    message: 'You already have an unresolved report for this user.',
-                                })
-                        },
-                    },
-                    transition: {
-                        after: ({ session, record }) =>
-                            logReportTransition('user', session, record),
+                        before: ({ session, changes }) =>
+                            checkReport(session, 'User', 'user', (userId, db) =>
+                                changes.reporteeId === userId
+                                    ? Promise.resolve([true, false, true])
+                                    : Promise.all([
+                                          db.query.users.findFirst({
+                                              where: { id: { eq: changes.reporteeId } },
+                                              columns: { id: true },
+                                          }),
+                                          db.query.userReports.findFirst({
+                                              where: {
+                                                  reporterId: { eq: userId },
+                                                  reporteeId: { eq: changes.reporteeId },
+                                                  state: { eq: 'open' },
+                                              },
+                                              columns: { id: true },
+                                          }),
+                                      ]),
+                            ),
                     },
                 },
             },

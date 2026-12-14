@@ -1,8 +1,8 @@
 {
     "version": "7",
     "dialect": "sqlite",
-    "id": "856f1ed9-3afe-477f-bc4e-4ec0a63cad16",
-    "prevIds": ["3ff7218d-fb96-4c01-8afd-82907c60edc6"],
+    "id": "016e7e76-a6f4-4ec4-9cd0-02f6294e45b5",
+    "prevIds": ["abfd6425-545b-4296-9858-07acd13da792"],
     "ddl": [
         {
             "name": "accounts",
@@ -556,17 +556,17 @@
         },
         {
             "table": "notifications",
-            "name": "created_at",
-            "type": "integer",
+            "name": "user_id",
+            "type": "text",
             "notNull": true,
             "autoincrement": false,
-            "default": "(unixepoch() * 1000)",
+            "default": null,
             "generated": null,
             "entityType": "columns"
         },
         {
             "table": "notifications",
-            "name": "user_id",
+            "name": "idempotency_key",
             "type": "text",
             "notNull": true,
             "autoincrement": false,
@@ -581,6 +581,26 @@
             "notNull": true,
             "autoincrement": false,
             "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notifications",
+            "name": "content_hash",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "notifications",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
             "generated": null,
             "entityType": "columns"
         },
@@ -631,66 +651,6 @@
             "notNull": true,
             "autoincrement": false,
             "default": "false",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "notifications",
-            "name": "dedupe_key",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "notifications",
-            "name": "idempotency_key",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "notifications",
-            "name": "title",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "notifications",
-            "name": "body",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "notifications",
-            "name": "content_hash",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "notifications",
-            "name": "actions",
-            "type": "text",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "'[]'",
             "generated": null,
             "entityType": "columns"
         },
@@ -2167,9 +2127,9 @@
         {
             "table": "feedbacks",
             "name": "id",
-            "type": "integer",
+            "type": "text",
             "notNull": false,
-            "autoincrement": true,
+            "autoincrement": false,
             "default": null,
             "generated": null,
             "entityType": "columns"
@@ -2181,6 +2141,26 @@
             "notNull": false,
             "autoincrement": false,
             "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "feedbacks",
+            "name": "state",
+            "type": "text",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "'open'",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "feedbacks",
+            "name": "revision",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "0",
             "generated": null,
             "entityType": "columns"
         },
@@ -2198,6 +2178,26 @@
             "table": "feedbacks",
             "name": "updated_at",
             "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "feedbacks",
+            "name": "submission_token",
+            "type": "text",
+            "notNull": false,
+            "autoincrement": false,
+            "default": null,
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "feedbacks",
+            "name": "submission_fingerprint",
+            "type": "text",
             "notNull": false,
             "autoincrement": false,
             "default": null,
@@ -2235,89 +2235,9 @@
             "entityType": "columns"
         },
         {
-            "table": "feedbacks",
-            "name": "is_closed",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "false",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "feedbacks",
-            "name": "state",
-            "type": "text",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "'open'",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "feedbacks",
-            "name": "revision",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "0",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "feedbacks",
-            "name": "submission_token",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "feedbacks",
-            "name": "submission_fingerprint",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "feedbacks",
-            "name": "idempotency_request_id",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
             "table": "item_reports",
             "name": "id",
-            "type": "integer",
-            "notNull": false,
-            "autoincrement": true,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "item_reports",
-            "name": "created_at",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "(unixepoch() * 1000)",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "item_reports",
-            "name": "updated_at",
-            "type": "integer",
+            "type": "text",
             "notNull": false,
             "autoincrement": false,
             "default": null,
@@ -2336,26 +2256,6 @@
         },
         {
             "table": "item_reports",
-            "name": "comment",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "item_reports",
-            "name": "is_resolved",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "false",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "item_reports",
             "name": "state",
             "type": "text",
             "notNull": true,
@@ -2371,6 +2271,26 @@
             "notNull": true,
             "autoincrement": false,
             "default": "0",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "item_reports",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "item_reports",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
             "generated": null,
             "entityType": "columns"
         },
@@ -2396,7 +2316,7 @@
         },
         {
             "table": "item_reports",
-            "name": "idempotency_request_id",
+            "name": "comment",
             "type": "text",
             "notNull": false,
             "autoincrement": false,
@@ -2447,27 +2367,7 @@
         {
             "table": "setup_reports",
             "name": "id",
-            "type": "integer",
-            "notNull": false,
-            "autoincrement": true,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "setup_reports",
-            "name": "created_at",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "(unixepoch() * 1000)",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "setup_reports",
-            "name": "updated_at",
-            "type": "integer",
+            "type": "text",
             "notNull": false,
             "autoincrement": false,
             "default": null,
@@ -2481,26 +2381,6 @@
             "notNull": true,
             "autoincrement": false,
             "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "setup_reports",
-            "name": "comment",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "setup_reports",
-            "name": "is_resolved",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "false",
             "generated": null,
             "entityType": "columns"
         },
@@ -2526,6 +2406,26 @@
         },
         {
             "table": "setup_reports",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "setup_reports",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "setup_reports",
             "name": "submission_token",
             "type": "text",
             "notNull": false,
@@ -2546,7 +2446,7 @@
         },
         {
             "table": "setup_reports",
-            "name": "idempotency_request_id",
+            "name": "comment",
             "type": "text",
             "notNull": false,
             "autoincrement": false,
@@ -2617,27 +2517,7 @@
         {
             "table": "user_reports",
             "name": "id",
-            "type": "integer",
-            "notNull": false,
-            "autoincrement": true,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "user_reports",
-            "name": "created_at",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "(unixepoch() * 1000)",
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "user_reports",
-            "name": "updated_at",
-            "type": "integer",
+            "type": "text",
             "notNull": false,
             "autoincrement": false,
             "default": null,
@@ -2651,26 +2531,6 @@
             "notNull": true,
             "autoincrement": false,
             "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "user_reports",
-            "name": "comment",
-            "type": "text",
-            "notNull": false,
-            "autoincrement": false,
-            "default": null,
-            "generated": null,
-            "entityType": "columns"
-        },
-        {
-            "table": "user_reports",
-            "name": "is_resolved",
-            "type": "integer",
-            "notNull": true,
-            "autoincrement": false,
-            "default": "false",
             "generated": null,
             "entityType": "columns"
         },
@@ -2696,6 +2556,26 @@
         },
         {
             "table": "user_reports",
+            "name": "created_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user_reports",
+            "name": "updated_at",
+            "type": "integer",
+            "notNull": true,
+            "autoincrement": false,
+            "default": "(unixepoch() * 1000)",
+            "generated": null,
+            "entityType": "columns"
+        },
+        {
+            "table": "user_reports",
             "name": "submission_token",
             "type": "text",
             "notNull": false,
@@ -2716,7 +2596,7 @@
         },
         {
             "table": "user_reports",
-            "name": "idempotency_request_id",
+            "name": "comment",
             "type": "text",
             "notNull": false,
             "autoincrement": false,
@@ -3901,6 +3781,24 @@
             "entityType": "indexes"
         },
         {
+            "table": "notifications",
+            "name": "notifications_user_idempotency_key_uidx",
+            "columns": [
+                {
+                    "value": "user_id",
+                    "isExpression": false
+                },
+                {
+                    "value": "idempotency_key",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": true,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
             "table": "sessions",
             "name": "session_userId_idx",
             "columns": [
@@ -4366,10 +4264,42 @@
         },
         {
             "table": "feedbacks",
+            "name": "feedbacks_user_id_index",
+            "columns": [
+                {
+                    "value": "user_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "feedbacks",
             "name": "feedbacks_fingerprint_index",
             "columns": [
                 {
                     "value": "fingerprint",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "feedbacks",
+            "name": "feedbacks_state_created_idx",
+            "columns": [
+                {
+                    "value": "state",
+                    "isExpression": false
+                },
+                {
+                    "value": "created_at",
                     "isExpression": false
                 }
             ],
@@ -4407,6 +4337,24 @@
             "entityType": "indexes"
         },
         {
+            "table": "item_reports",
+            "name": "item_reports_state_created_idx",
+            "columns": [
+                {
+                    "value": "state",
+                    "isExpression": false
+                },
+                {
+                    "value": "created_at",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
             "table": "setup_reports",
             "name": "setup_reports_setup_id_index",
             "columns": [
@@ -4435,6 +4383,24 @@
             "entityType": "indexes"
         },
         {
+            "table": "setup_reports",
+            "name": "setup_reports_state_created_idx",
+            "columns": [
+                {
+                    "value": "state",
+                    "isExpression": false
+                },
+                {
+                    "value": "created_at",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
             "table": "user_reports",
             "name": "user_reports_reporter_id_index",
             "columns": [
@@ -4454,6 +4420,24 @@
             "columns": [
                 {
                     "value": "reportee_id",
+                    "isExpression": false
+                }
+            ],
+            "isUnique": false,
+            "where": null,
+            "origin": "manual",
+            "entityType": "indexes"
+        },
+        {
+            "table": "user_reports",
+            "name": "user_reports_state_created_idx",
+            "columns": [
+                {
+                    "value": "state",
+                    "isExpression": false
+                },
+                {
+                    "value": "created_at",
                     "isExpression": false
                 }
             ],
@@ -5210,24 +5194,13 @@
         },
         {
             "table": "feedbacks",
-            "name": "fk_feedbacks_idempotency_request_id_idempotency_requests_id_fk",
-            "columns": ["idempotency_request_id"],
-            "tableTo": "idempotency_requests",
+            "name": "feedbacks_user_id_fkey",
+            "columns": ["user_id"],
+            "tableTo": "users",
             "columnsTo": ["id"],
-            "onUpdate": "NO ACTION",
+            "onUpdate": "CASCADE",
             "onDelete": "SET NULL",
-            "nameExplicit": false,
-            "entityType": "fks"
-        },
-        {
-            "table": "item_reports",
-            "name": "fk_item_reports_idempotency_request_id_idempotency_requests_id_fk",
-            "columns": ["idempotency_request_id"],
-            "tableTo": "idempotency_requests",
-            "columnsTo": ["id"],
-            "onUpdate": "NO ACTION",
-            "onDelete": "SET NULL",
-            "nameExplicit": false,
+            "nameExplicit": true,
             "entityType": "fks"
         },
         {
@@ -5254,17 +5227,6 @@
         },
         {
             "table": "setup_reports",
-            "name": "fk_setup_reports_idempotency_request_id_idempotency_requests_id_fk",
-            "columns": ["idempotency_request_id"],
-            "tableTo": "idempotency_requests",
-            "columnsTo": ["id"],
-            "onUpdate": "NO ACTION",
-            "onDelete": "SET NULL",
-            "nameExplicit": false,
-            "entityType": "fks"
-        },
-        {
-            "table": "setup_reports",
             "name": "setup_reports_reporter_id_fkey",
             "columns": ["reporter_id"],
             "tableTo": "users",
@@ -5283,17 +5245,6 @@
             "onUpdate": "CASCADE",
             "onDelete": "CASCADE",
             "nameExplicit": true,
-            "entityType": "fks"
-        },
-        {
-            "table": "user_reports",
-            "name": "fk_user_reports_idempotency_request_id_idempotency_requests_id_fk",
-            "columns": ["idempotency_request_id"],
-            "tableTo": "idempotency_requests",
-            "columnsTo": ["id"],
-            "onUpdate": "NO ACTION",
-            "onDelete": "SET NULL",
-            "nameExplicit": false,
             "entityType": "fks"
         },
         {
@@ -5892,29 +5843,29 @@
         },
         {
             "table": "feedbacks",
-            "name": "feedbacks_idempotency_request_id_unique",
-            "columns": ["idempotency_request_id"],
+            "name": "feedbacks_submission_token_unique",
+            "columns": ["submission_token"],
             "nameExplicit": false,
             "entityType": "uniques"
         },
         {
             "table": "item_reports",
-            "name": "item_reports_idempotency_request_id_unique",
-            "columns": ["idempotency_request_id"],
+            "name": "item_reports_submission_token_unique",
+            "columns": ["submission_token"],
             "nameExplicit": false,
             "entityType": "uniques"
         },
         {
             "table": "setup_reports",
-            "name": "setup_reports_idempotency_request_id_unique",
-            "columns": ["idempotency_request_id"],
+            "name": "setup_reports_submission_token_unique",
+            "columns": ["submission_token"],
             "nameExplicit": false,
             "entityType": "uniques"
         },
         {
             "table": "user_reports",
-            "name": "user_reports_idempotency_request_id_unique",
-            "columns": ["idempotency_request_id"],
+            "name": "user_reports_submission_token_unique",
+            "columns": ["submission_token"],
             "nameExplicit": false,
             "entityType": "uniques"
         },
