@@ -607,6 +607,90 @@ test('admin hiding and resolving reports stay independent, with ban and session 
     ).toBe(401)
 })
 
+test('anonymous feedbacks and user notifications work end-to-end in a real browser', async ({
+    page,
+    goto,
+    context,
+    runtime,
+}) => {
+    const notificationRequests: string[] = []
+    page.on('request', (req) => {
+        if (req.url().includes('/api/auth/notification/')) notificationRequests.push(req.url())
+    })
+    await goto('/en', { waitUntil: 'hydration' })
+    await waitHydrated(page)
+    expect(notificationRequests).toEqual([])
+
+    const msg = `Synthetic browser feedback ${randomUUID()}`
+    await clickBtn(page, labels.footer.links.feedback)
+    const dialog = page.getByRole('dialog', { name: labels.modal.feedback.title })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('textbox', { name: labels.modal.feedback.comment }).fill(msg)
+    await clickBtn(dialog, labels.submit)
+    await expect
+        .poll(
+            async () =>
+                (await runtime.db.query.feedbacks.findFirst({ where: { comment: { eq: msg } } }))
+                    ?.state,
+        )
+        .toBe('open')
+
+    await openAs(context, goto, runtime.admin, '/en/admin/feedbacks')
+    await expect(page.getByText(msg)).toBeVisible()
+    await page.getByText(msg).locator('xpath=..').getByRole('button').click()
+    await menuItem(page, labels.admin.feedbacks.close).click()
+    await expect
+        .poll(
+            async () =>
+                (await runtime.db.query.feedbacks.findFirst({ where: { comment: { eq: msg } } }))
+                    ?.state,
+        )
+        .toBe('closed')
+    expect(
+        (await runtime.db.query.feedbacks.findFirst({ where: { comment: { eq: msg } } }))?.revision,
+    ).toBe(1)
+
+    const target = await runtime.createUser()
+    expect(
+        (
+            await page.request.patch(`/api/admin/user/${target.id}`, {
+                data: { role: 'admin' },
+            })
+        ).status(),
+    ).toBe(204)
+    await expect
+        .poll(
+            async () =>
+                (
+                    await runtime.db.query.notifications.findFirst({
+                        where: { userId: { eq: target.id }, type: { eq: 'user_role_changed' } },
+                    })
+                )?.id,
+        )
+        .toBeTruthy()
+
+    await context.clearCookies()
+    await openAs(context, goto, target, '/en')
+    await expect(page.locator('#notification-button')).toBeVisible()
+    await page.locator('#notification-button').click()
+    await expect(
+        page.getByText(
+            labels.notifications.types.user_role_changed.title.replace('{role}', 'admin'),
+        ),
+    ).toBeVisible()
+    await clickBtn(page, labels.notifications.markAsRead)
+    await expect
+        .poll(
+            async () =>
+                (
+                    await runtime.db.query.notifications.findFirst({
+                        where: { userId: { eq: target.id }, type: { eq: 'user_role_changed' } },
+                    })
+                )?.readAt,
+        )
+        .toBeTruthy()
+})
+
 test('compose and dialog accessibility are checked in a real browser', async ({
     page,
     goto,

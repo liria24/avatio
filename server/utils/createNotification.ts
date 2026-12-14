@@ -11,14 +11,19 @@ interface CreateNotificationInput {
     idempotencyKey?: string
 }
 
+const stripUndefinedKeys = (payload: NotificationPayload): NotificationPayload =>
+    JSON.parse(JSON.stringify(payload)) as NotificationPayload
+
 export default async (
     event: H3Event,
     input: CreateNotificationInput,
 ): Promise<{ id: string } | null> => {
     try {
-        const title = input.title?.trim() || input.payload.content?.trim() || input.type
+        const payload = stripUndefinedKeys(input.payload)
+        const title = input.title?.trim() || payload.content?.trim() || input.type
         const idempotencyKey = input.idempotencyKey ?? crypto.randomUUID()
         const response = await serverAuth(event).api.sendNotification({
+            headers: event.headers,
             body: {
                 recipients: [input.userId],
                 idempotencyKey,
@@ -27,7 +32,7 @@ export default async (
                     title,
                     body: input.body ?? null,
                     actions: [],
-                    payload: input.payload,
+                    payload,
                     actionUrl: input.actionUrl ?? null,
                     banner: input.banner ?? false,
                 },
