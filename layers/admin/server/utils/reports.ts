@@ -16,7 +16,11 @@ const adminReportQuerySchema = z.object({
 })
 
 export const getAdminReportResolvedFilter = (status: 'open' | 'closed' | 'all') =>
-    status === 'open' ? { eq: false } : status === 'closed' ? { eq: true } : EmptyFilter
+    status === 'open'
+        ? ({ eq: 'open' } as const)
+        : status === 'closed'
+          ? ({ eq: 'resolved' } as const)
+          : EmptyFilter
 
 export const adminReportUserColumns = {
     id: true,
@@ -27,6 +31,7 @@ export const adminReportUserColumns = {
 
 export const adminReportFlagColumns = {
     id: true,
+    revision: true,
     createdAt: true,
     spam: true,
     hate: true,
@@ -34,7 +39,7 @@ export const adminReportFlagColumns = {
     badImage: true,
     other: true,
     comment: true,
-    isResolved: true,
+    state: true,
 } as const
 
 export async function queryAdminReports<TRow extends { count: number }, TOut = TRow>(
@@ -42,7 +47,7 @@ export async function queryAdminReports<TRow extends { count: number }, TOut = T
         extras: { count: ReturnType<typeof sql<number>> }
         where: {
             reporterId: { eq: string } | typeof EmptyFilter
-            isResolved: ReturnType<typeof getAdminReportResolvedFilter>
+            state: ReturnType<typeof getAdminReportResolvedFilter>
         }
         limit: number
         offset: number
@@ -56,7 +61,7 @@ export async function queryAdminReports<TRow extends { count: number }, TOut = T
         extras: { count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)` },
         where: {
             reporterId: reporterId ? { eq: reporterId } : EmptyFilter,
-            isResolved: getAdminReportResolvedFilter(status),
+            state: getAdminReportResolvedFilter(status),
         },
         limit,
         offset,

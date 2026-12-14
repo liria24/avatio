@@ -81,10 +81,11 @@ const { userReportActions, setupReportActions, itemReportActions } = useAdminRep
 watch([tab, status, sort], () => (page.value === 1 ? void refresh() : (page.value = 1)))
 watch(page, () => void refresh())
 
-const resolve = (id: number, isResolved: boolean) =>
+const resolve = (id: string, revision: number, isResolved: boolean) =>
     resolveReport({
         type: tab.value,
         id,
+        revision,
         isResolved,
         onSuccess: () =>
             status.value !== 'all' && activeData.value.data.length === 1 && page.value > 1

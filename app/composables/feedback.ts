@@ -4,6 +4,7 @@ export const useFeedback = () => {
     const route = useRoute()
     const toast = useActionToast()
     const { t } = useI18n()
+    const client = useAuthClient()
     const schema = z.object({ comment: z.string() })
     const state = useState<z.infer<typeof schema>>('feedbackState', () => ({ comment: '' }))
     let idempotencyKey = crypto.randomUUID()
@@ -11,11 +12,12 @@ export const useFeedback = () => {
     const submit = async () => {
         try {
             await schema.parseAsync(state.value)
-            await $fetch('/api/feedbacks', {
-                method: 'POST',
-                headers: { 'Idempotency-Key': idempotencyKey },
-                body: { comment: state.value.comment, contextPath: route.fullPath },
+            if (!client) throw new Error('Feedback can only be submitted in the browser.')
+            const res = await client.contact.feedback.create({
+                idempotencyKey,
+                data: { comment: state.value.comment, contextPath: route.fullPath },
             })
+            if (res.error) throw new Error(res.error.message || 'Failed to submit feedback.')
             toast.success(t('toast.admin.feedbackSubmitted'), {
                 description: t('toast.admin.feedbackSubmittedDescription'),
             })

@@ -1,3 +1,4 @@
+import type { NotificationAction } from 'better-notif'
 import { sql } from 'drizzle-orm'
 import { foreignKey, index, integer, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
@@ -231,14 +232,22 @@ export const notifications = snakeCase.table(
     'notifications',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
         userId: text().notNull(),
+        idempotencyKey: text().notNull(),
         type: text({ enum: notificationType }).notNull(),
+        title: text().notNull(),
+        body: text(),
+        contentHash: text(),
+        actions: text({ mode: 'json' })
+            .$type<NotificationAction[]>()
+            .default(sql`'[]'`)
+            .notNull(),
+        createdAt: timestamp().default(now).notNull(),
         readAt: timestamp(),
+        archivedAt: timestamp(),
         payload: text({ mode: 'json' }).$type<NotificationPayload>().notNull(),
         actionUrl: text(),
         banner: boolean().default(false).notNull(),
-        dedupeKey: text(),
     },
     (table) => [
         index('notifications_type_index').on(table.type),
@@ -246,7 +255,10 @@ export const notifications = snakeCase.table(
         index('notifications_user_unread_idx')
             .on(table.userId)
             .where(sql`${table.readAt} IS NULL`),
-        uniqueIndex('notifications_user_dedupe_uidx').on(table.userId, table.dedupeKey),
+        uniqueIndex('notifications_user_idempotency_key_uidx').on(
+            table.userId,
+            table.idempotencyKey,
+        ),
         fk('notifications_user_id_fkey', table.userId, users.id),
     ],
 )

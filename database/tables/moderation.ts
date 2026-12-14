@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm'
 import { index, integer, snakeCase, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
-import { idempotencyRequests, users } from './auth'
+import { users } from './auth'
 import { catalogItems } from './catalog'
-import { boolean, fk, identity, now, timestamp, timestamps } from './columns'
+import { boolean, fk, identity, now, timestamp, timestamps, uuid } from './columns'
 import { setups } from './setups'
 
 export const auditActionType = [
@@ -51,15 +51,19 @@ export const auditTargetType = [
     'email',
 ] as const
 
+export const feedbackState = ['open', 'closed'] as const
+export const reportState = ['open', 'resolved'] as const
+
 const reportBaseColumns = () => ({
-    id: identity(),
-    createdAt: timestamp().default(now).notNull(),
+    id: uuid().primaryKey(),
     reporterId: text().notNull(),
+    state: text({ enum: reportState }).default('open').notNull(),
+    revision: integer().default(0).notNull(),
+    createdAt: timestamp().default(now).notNull(),
+    updatedAt: timestamp().default(now).notNull(),
+    submissionToken: text().unique(),
+    submissionFingerprint: text(),
     comment: text(),
-    isResolved: boolean().default(false).notNull(),
-    idempotencyRequestId: text()
-        .unique()
-        .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
 })
 
 const spamReportReasonColumns = () => ({
@@ -73,19 +77,23 @@ const spamReportReasonColumns = () => ({
 export const feedbacks = snakeCase.table(
     'feedbacks',
     {
-        id: identity(),
+        id: uuid().primaryKey(),
+        userId: text(),
+        state: text({ enum: feedbackState }).default('open').notNull(),
+        revision: integer().default(0).notNull(),
         createdAt: timestamp().default(now).notNull(),
+        updatedAt: timestamp().default(now).notNull(),
+        submissionToken: text().unique(),
+        submissionFingerprint: text(),
         fingerprint: text().notNull(),
         comment: text().notNull(),
         contextPath: text(),
-        isClosed: boolean().default(false).notNull(),
-        idempotencyRequestId: text()
-            .unique()
-            .references(() => idempotencyRequests.id, { onDelete: 'set null' }),
     },
     (table) => [
+        index('feedbacks_user_id_index').on(table.userId),
         index('feedbacks_fingerprint_index').on(table.fingerprint),
-        index('feedbacks_closed_created_idx').on(table.isClosed, table.createdAt),
+        index('feedbacks_state_created_idx').on(table.state, table.createdAt),
+        fk('feedbacks_user_id_fkey', table.userId, users.id, 'set null'),
     ],
 )
 
@@ -103,7 +111,7 @@ export const itemReports = snakeCase.table(
     (table) => [
         index('item_reports_catalog_item_id_index').on(table.catalogItemId),
         index('item_reports_reporter_id_index').on(table.reporterId),
-        index('item_reports_resolved_created_idx').on(table.isResolved, table.createdAt),
+        index('item_reports_state_created_idx').on(table.state, table.createdAt),
         fk('item_reports_reporter_id_fkey', table.reporterId, users.id),
     ],
 )
@@ -118,7 +126,7 @@ export const setupReports = snakeCase.table(
     (table) => [
         index('setup_reports_setup_id_index').on(table.setupId),
         index('setup_reports_reporter_id_index').on(table.reporterId),
-        index('setup_reports_resolved_created_idx').on(table.isResolved, table.createdAt),
+        index('setup_reports_state_created_idx').on(table.state, table.createdAt),
         fk('setup_reports_reporter_id_fkey', table.reporterId, users.id),
         fk('setup_reports_setup_id_fkey', table.setupId, setups.id),
     ],
@@ -134,7 +142,7 @@ export const userReports = snakeCase.table(
     (table) => [
         index('user_reports_reporter_id_index').on(table.reporterId),
         index('user_reports_reportee_id_index').on(table.reporteeId),
-        index('user_reports_resolved_created_idx').on(table.isResolved, table.createdAt),
+        index('user_reports_state_created_idx').on(table.state, table.createdAt),
         fk('user_reports_reporter_id_fkey', table.reporterId, users.id),
         fk('user_reports_reportee_id_fkey', table.reporteeId, users.id),
     ],

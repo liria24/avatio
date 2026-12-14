@@ -1,13 +1,19 @@
 import { z } from 'zod'
 
 type ReportState = { reportReason: string[]; comment?: string }
+type AuthClient = NonNullable<ReturnType<typeof useAuthClient>>
 
 const useReport = (
     subject: 'item' | 'setup' | 'user',
-    submitReport: (state: ReportState, idempotencyKey: string) => Promise<unknown>,
+    submitReport: (
+        client: AuthClient,
+        state: ReportState,
+        idempotencyKey: string,
+    ) => Promise<{ error: { message?: string } | null }>,
 ) => {
     const { t } = useI18n()
     const toast = useActionToast()
+    const client = useAuthClient()
     const schema = z
         .object({
             reportReason: z.string().array().min(1, t('reports.validation.selectReason')),
@@ -23,7 +29,9 @@ const useReport = (
     const submit = async () => {
         try {
             await schema.parseAsync(state)
-            await submitReport(state, idempotencyKey)
+            if (!client) throw new Error('Reports can only be submitted in the browser.')
+            const res = await submitReport(client, state, idempotencyKey)
+            if (res.error) throw new Error(res.error.message || 'Failed to submit report.')
             toast.success(t('toast.reports.submitted'), {
                 description: t('toast.reports.submittedDescription'),
             })
@@ -49,36 +57,37 @@ const reasonFlags = <K extends string>(reasons: string[], keys: readonly K[]) =>
     Object.fromEntries(keys.map((k) => [k, reasons.includes(k)])) as Record<K, boolean>
 
 export const useItemReport = (itemId: CatalogItemView['id']) =>
-    useReport('item', (state, idempotencyKey) =>
-        $fetch('/api/reports/item', {
-            method: 'POST',
-            headers: { 'Idempotency-Key': idempotencyKey },
-            body: {
-                itemId,
+    useReport('item', (client, state, idempotencyKey) =>
+        client.contact.itemReport.create({
+            idempotencyKey,
+            data: {
+                catalogItemId: itemId,
                 ...reasonFlags(state.reportReason, ['nameError', 'irrelevant', 'other']),
-                comment: state.comment,
+                comment: state.comment || null,
             },
         }),
     )
 
 const useContentReport = (subject: 'setup' | 'user', id: string) =>
-    useReport(subject, (state, idempotencyKey) =>
-        $fetch(`/api/reports/${subject}`, {
-            method: 'POST',
-            headers: { 'Idempotency-Key': idempotencyKey },
-            body: {
-                ...(subject === 'setup' ? { setupId: id } : { reporteeId: id }),
-                ...reasonFlags(state.reportReason, [
-                    'spam',
-                    'hate',
-                    'infringe',
-                    'badImage',
-                    'other',
-                ]),
-                comment: state.comment,
-            },
-        }),
-    )
+    useReport(subject, (client, state, idempotencyKey) => {
+        const flags = reasonFlags(state.reportReason, [
+            'spam',
+            'hate',
+            'infringe',
+            'badImage',
+            'other',
+        ])
+        const comment = state.comment || null
+        if (subject === 'setup')
+            return client.contact.setupReport.create({
+                idempotencyKey,
+                data: { setupId: id, ...flags, comment },
+            })
+        return client.contact.userReport.create({
+            idempotencyKey,
+            data: { reporteeId: id, ...flags, comment },
+        })
+    })
 
 export const useSetupReport = (setupId: Setup['id']) => useContentReport('setup', setupId)
 export const useUserReport = (userId: User['id']) => useContentReport('user', userId)

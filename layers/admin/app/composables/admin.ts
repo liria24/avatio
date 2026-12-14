@@ -3,6 +3,11 @@ import type { AppConfig, WritableAppConfig } from '@avatio/core/contracts'
 export const useAdmin = () => {
     const { t } = useI18n()
     const toast = useToast()
+    const client = useAuthClient()
+    const requireClient = () => {
+        if (!client) throw new Error('Admin actions are only available in the browser.')
+        return client
+    }
 
     const defineAction =
         <T extends object>(cfg: {
@@ -37,10 +42,38 @@ export const useAdmin = () => {
             })
         }
 
+    const contactTransition =
+        <T extends { onSuccess?: () => void }>(cfg: {
+            run: (p: T) => Promise<{ error: { message?: string } | null }>
+            ok: string | ((p: T) => string)
+            err: string
+            log: string
+            summary?: boolean
+        }) =>
+        async (params: T) => {
+            try {
+                const res = await cfg.run(params)
+                if (res.error) throw new Error(res.error.message || cfg.err)
+                toast.add({
+                    title: typeof cfg.ok === 'function' ? cfg.ok(params) : cfg.ok,
+                    color: 'success',
+                })
+                if (cfg.summary) void refreshNuxtData('admin-summary')
+                params.onSuccess?.()
+            } catch (error) {
+                console.error(cfg.log, error)
+                toast.add({ title: cfg.err, color: 'error' })
+            }
+        }
+
     const feedbackAction = (isClosed: boolean) =>
-        defineAction<{ feedbackId: number }>({
-            url: ({ feedbackId }) => `/api/admin/feedbacks/${feedbackId}`,
-            body: () => ({ isClosed }),
+        contactTransition<{ feedbackId: string; revision: number; onSuccess?: () => void }>({
+            run: ({ feedbackId, revision }) =>
+                requireClient().contact.feedback.transition({
+                    id: feedbackId,
+                    revision,
+                    state: isClosed ? 'closed' : 'open',
+                }),
             summary: true,
             ok: t(isClosed ? 'toast.admin.feedbackClosed' : 'toast.admin.feedbackOpened'),
             err: t(isClosed ? 'toast.admin.feedbackCloseFailed' : 'toast.admin.feedbackOpenFailed'),
@@ -48,13 +81,20 @@ export const useAdmin = () => {
         })
 
     return {
-        resolveReport: defineAction<{
+        resolveReport: contactTransition<{
             type: 'setup' | 'user' | 'item'
-            id: number
+            id: string
+            revision: number
             isResolved?: boolean
+            onSuccess?: () => void
         }>({
-            url: ({ type, id }) => `/api/admin/reports/${type}/${id}`,
-            body: ({ isResolved }) => ({ isResolved: isResolved ?? true }),
+            run: ({ type, id, revision, isResolved }) => {
+                const c = requireClient().contact
+                const state = (isResolved ?? true) ? ('resolved' as const) : ('open' as const)
+                if (type === 'item') return c.itemReport.transition({ id, revision, state })
+                if (type === 'setup') return c.setupReport.transition({ id, revision, state })
+                return c.userReport.transition({ id, revision, state })
+            },
             summary: true,
             ok: ({ isResolved }) =>
                 t(

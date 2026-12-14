@@ -46,7 +46,6 @@ it('searches long, multibyte and literal wildcard text through local D1', async 
             'changelogs',
             'admin/setups',
             'admin/changelogs',
-            'admin/feedbacks',
             'admin/audit-log',
         ])
             expect(

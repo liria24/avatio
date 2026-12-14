@@ -572,16 +572,16 @@ test('admin hiding and resolving reports stay independent, with ban and session 
         )
         .toBeTruthy()
     expect(
-        (await runtime.db.query.setupReports.findFirst({ where: { id: report!.id } }))?.isResolved,
-    ).toBe(false)
+        (await runtime.db.query.setupReports.findFirst({ where: { id: report!.id } }))?.state,
+    ).toBe('open')
     await clickBtn(page, labels.admin.reports.actions.resolve)
     await expect
         .poll(
             async () =>
                 (await runtime.db.query.setupReports.findFirst({ where: { id: report!.id } }))
-                    ?.isResolved,
+                    ?.state,
         )
-        .toBe(true)
+        .toBe('resolved')
     expect(
         (
             await page.request.patch(`/api/admin/user/${owner.id}`, {
