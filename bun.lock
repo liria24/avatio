@@ -36,8 +36,8 @@
         "@vueuse/router": "15.1.0",
         "@yeger/vue-masonry-wall": "6.1.5",
         "better-auth": "1.7.30",
-        "better-contact": "https://pkg.pr.new/liry24/better-contact/better-contact@be98e95",
-        "better-notif": "https://pkg.pr.new/liry24/better-notif/better-notif@bdb4d26",
+        "better-feedback": "1.0.0",
+        "better-notif": "1.0.0",
         "canvas-confetti": "1.9.4",
         "cn": "0.5.2",
         "comark": "0.10.1",
@@ -1366,9 +1366,9 @@
 
     "better-call": ["better-call@1.4.6", "", { "dependencies": { "@better-auth/utils": "^0.5.0", "@better-fetch/fetch": "^1.3.1", "rou3": "^0.9.1", "set-cookie-parser": "^3.1.2" }, "peerDependencies": { "zod": "^4.0.0" }, "optionalPeers": ["zod"] }, "sha512-tJ3lkMFeQProwiuZiQApwgVmYmBfXM4sAP7HxMsnAFtl4NWZhamG+RGoMNgHwGYkmcB+3eWyo3vgt4sWUUSdQA=="],
 
-    "better-contact": ["better-contact@https://pkg.pr.new/liry24/better-contact/better-contact@be98e95", { "dependencies": { "@standard-schema/spec": "^1.0.0", "better-call": "^1.4.0", "zod": "^4.6.7" }, "peerDependencies": { "@better-auth/core": "^1.7.29", "better-auth": "^1.7.29" } }, "sha512-Rhf6iC5n09a/PQNFKGH2G/alXkmTMMCSKNMO+8yev3v9sXDB7+Hlo5LUMv8DNly2PVdd/ZqbbuBK3+sAjDaTLA=="],
+    "better-feedback": ["better-feedback@1.0.0", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "nanostores": "^1.5.5", "zod": "^4.6.7" }, "peerDependencies": { "@better-auth/core": "^1.7.29", "@better-fetch/fetch": "^1.3.1", "better-auth": "^1.7.29", "better-call": "^1.4.0" } }, "sha512-F7MYaWtxVyjVFhtD7e4TXrggEeBmLLDc3/XbCUXQBcvaLblj0d5VYg2WHpIwpKDP4+Psh9fc7i3gg/ZcYiXTFw=="],
 
-    "better-notif": ["better-notif@https://pkg.pr.new/liry24/better-notif/better-notif@bdb4d26", { "dependencies": { "@better-fetch/fetch": "^1.3.3", "@standard-schema/spec": "^1.1.0", "better-call": "^1.4.6", "nanostores": "^1.5.5", "zod": "^4.6.7" }, "peerDependencies": { "@better-auth/core": "^1.7.0", "better-auth": "^1.7.0" } }, "sha512-RypqWDNaoDZBorVRcUMxiJ1fvSUGHZ0fNAcO/W0tZLGs2bMKsMDymmhkPp1PXFMtw5SkWZIER+AMPFq+rwDC5w=="],
+    "better-notif": ["better-notif@1.0.0", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "nanostores": "^1.5.5", "zod": "^4.6.7" }, "peerDependencies": { "@better-auth/core": "^1.7.0", "@better-fetch/fetch": "^1.3.1", "better-auth": "^1.7.0", "better-call": "^1.4.0" } }, "sha512-aRFpDzgz8vRr+Xt5DDPaa5loDdwwKQiUNssW8w33EmoMCDAJlqzH1wIbe+V985qOinMRV+doMOxGHcT9waNsvg=="],
 
     "bindings": ["bindings@1.5.0", "", { "dependencies": { "file-uri-to-path": "1.0.0" } }, "sha512-p2q/t/mhvuOj/UeLlV6566GD/guowlr0hHxClI0W9m7MWYkL1F0hLo+0Aexs9HSPCtR1SXQ0TD3MMKrXZajbiQ=="],
 

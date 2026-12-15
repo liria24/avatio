@@ -134,7 +134,7 @@ export default defineNuxtConfig({
                 // Lazy routes and overlays must not trigger a dependency reload during editing.
                 '@unhead/schema-org/vue',
                 'better-auth/client/plugins',
-                'better-contact/client',
+                'better-feedback/client',
                 'better-notif/client',
                 'nanostores',
                 'zod',

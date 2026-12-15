@@ -50,7 +50,7 @@ export const useAdmin = () => {
                 callAuth(
                     client,
                     (c) =>
-                        c.contact.feedback.transition({
+                        c.feedback.feedback.transition({
                             id: feedbackId,
                             revision,
                             state: isClosed ? 'closed' : 'open',
@@ -79,9 +79,9 @@ export const useAdmin = () => {
                     client,
                     (c) => {
                         const target = {
-                            item: c.contact.itemReport,
-                            setup: c.contact.setupReport,
-                            user: c.contact.userReport,
+                            item: c.feedback.itemReport,
+                            setup: c.feedback.setupReport,
+                            user: c.feedback.userReport,
                         }[type]
                         return target.transition({
                             id,

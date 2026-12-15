@@ -4,7 +4,7 @@ import {
     multiSessionClient,
     usernameClient,
 } from 'better-auth/client/plugins'
-import { contactClient } from 'better-contact/client'
+import { feedbackClient } from 'better-feedback/client'
 import { notificationClient } from 'better-notif/client'
 import type { AvatioAuth } from '~~/server/utils/authSchemaOptions'
 
@@ -22,6 +22,6 @@ export default defineClientAuth({
         notificationClient<AvatioAuth>({
             defaultQuery: { limit: 50, archived: 'unarchived' },
         }),
-        contactClient<AvatioAuth>(),
+        feedbackClient<AvatioAuth>(),
     ],
 })

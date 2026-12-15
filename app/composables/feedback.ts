@@ -1,3 +1,4 @@
+import { createFeedbackSubmitter } from 'better-feedback/client'
 import { z } from 'zod'
 
 export const useFeedback = () => {
@@ -7,17 +8,22 @@ export const useFeedback = () => {
     const client = useAuthClient()
     const schema = z.object({ comment: z.string() })
     const state = useState<z.infer<typeof schema>>('feedbackState', () => ({ comment: '' }))
-    let idempotencyKey = crypto.randomUUID()
+    const submitter = client
+        ? createFeedbackSubmitter(
+              (input: Parameters<AppAuthClient['feedback']['feedback']['create']>[0]) =>
+                  client.feedback.feedback.create(input),
+          )
+        : null
 
     const submit = async () => {
         try {
             await schema.parseAsync(state.value)
             await callAuth(
                 client,
-                (c) =>
-                    c.contact.feedback.create({
-                        idempotencyKey,
-                        data: { comment: state.value.comment, contextPath: route.fullPath },
+                () =>
+                    submitter!.submit({
+                        comment: state.value.comment,
+                        contextPath: route.fullPath,
                     }),
                 'Failed to submit feedback.',
             )
@@ -25,7 +31,6 @@ export const useFeedback = () => {
                 description: t('toast.admin.feedbackSubmittedDescription'),
             })
             state.value.comment = ''
-            idempotencyKey = crypto.randomUUID()
         } catch (error) {
             console.error('Error submitting feedback:', error)
             toast.error(t('toast.admin.feedbackSubmitFailed'))

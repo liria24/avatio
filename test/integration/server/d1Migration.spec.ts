@@ -684,9 +684,9 @@ describe('D1 migrations and schema contracts', () => {
 
     it('migrates legacy notifications, feedbacks, and reports cleanly via expand/backfill/contract', () => {
         const [expand, backfill, contract] = [
-            '20261214133647_expand-contact-and-notifications',
-            '20261214133652_backfill-contact-and-notifications',
-            '20261214133710_contract-contact-and-notifications',
+            '20261214133647_expand-feedback-and-notifications',
+            '20261214133652_backfill-feedback-and-notifications',
+            '20261214133710_contract-feedback-and-notifications',
         ]
         const sqlite = open(expand)
         seedSqliteUsers(sqlite, ['owner', 'reporter', 'reportee'])
@@ -773,7 +773,7 @@ describe('D1 migrations and schema contracts', () => {
         fkOk(sqlite)
     })
 
-    it('matches Better Auth expected schema for core, notification, and contact models', () => {
+    it('matches Better Auth expected schema for core, notification, and feedback models', () => {
         const actual = Object.entries(schema).flatMap(([name, table]) => {
             if (!is(table, Table)) return []
             const columns = Object.entries(getTableColumns(table)).map(([key, column]) => ({

@@ -11,7 +11,7 @@ import {
 } from '../../shared/utils/constants'
 import {
     type AvatioAuthPluginRuntime,
-    createAvatioContactPlugin,
+    createAvatioFeedbackPlugin,
     createAvatioNotificationPlugin,
 } from './authPlugins'
 
@@ -27,7 +27,7 @@ export const createAuthPlugins = (runtime?: AvatioAuthPluginRuntime) =>
         admin(),
         multiSession(),
         createAvatioNotificationPlugin(),
-        createAvatioContactPlugin(runtime),
+        createAvatioFeedbackPlugin(runtime),
     )
 
 export const authSchemaOptions = {

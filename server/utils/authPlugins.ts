@@ -1,6 +1,14 @@
 import { APIError } from 'better-auth/api'
-import { contact, type ContactResolveContext, type ContactSession } from 'better-contact'
+import {
+    allowAllScope,
+    defineStates,
+    feedback,
+    type FeedbackResolveContext,
+    type FeedbackSession,
+    userReference,
+} from 'better-feedback'
 import { notification } from 'better-notif'
+import { safeHrefSchema } from 'better-notif/presets'
 import { useRequest } from 'nitro/context'
 import type { H3Event } from 'nitro/h3'
 import { z } from 'zod'
@@ -20,7 +28,7 @@ export interface AvatioAuthPluginRuntime {
 }
 
 const notifLog = logger('better-notif')
-const contactLog = logger('better-contact')
+const feedbackPluginLog = logger('better-feedback')
 const feedbackLog = logger('feedback')
 
 function fail(
@@ -44,10 +52,10 @@ const defaultGetEvent = (): H3Event | null => {
     }
 }
 
-const isAdminSession = (session: ContactSession) =>
+const isAdminSession = (session: FeedbackSession) =>
     Boolean(session && !session.user.banned && session.user.role === 'admin')
 
-const requireActiveReporter = (session: ContactSession): string => {
+const requireActiveReporter = (session: FeedbackSession): string => {
     if (!session) fail('UNAUTHORIZED', 'UNAUTHORIZED', 'Authentication required.')
     if (session.user.banned) fail('FORBIDDEN', 'FORBIDDEN', 'Banned users cannot submit reports.')
     return session.user.id
@@ -118,7 +126,7 @@ export const createAvatioNotificationPlugin = () =>
             actionUrl: {
                 type: 'string',
                 required: false,
-                validate: z.string().max(2048).nullable(),
+                validate: safeHrefSchema,
             },
             banner: {
                 type: 'boolean',
@@ -136,6 +144,7 @@ export const createAvatioNotificationPlugin = () =>
             user_followed: {},
             setup_created: {},
         },
+        recipient: { accounts: false, sessions: false },
         list: { filters: ['banner'] as const },
         access: {
             // Banned or legal-pending users may still list and toggle read state; hard deletes are server-only.
@@ -147,7 +156,7 @@ export const createAvatioNotificationPlugin = () =>
         },
     })
 
-export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => {
+export const createAvatioFeedbackPlugin = (runtime?: AvatioAuthPluginRuntime) => {
     const resolveEvent = () => (runtime?.getEvent ? runtime.getEvent() : defaultGetEvent())
     const resolveDb = async (): Promise<AppDatabase> => {
         if (runtime?.getDb) return runtime.getDb()
@@ -160,7 +169,7 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
             fallbackSecret: runtime?.fingerprintSecret,
         })
 
-    const prepareReport = async (session: ContactSession) => {
+    const prepareReport = async (session: FeedbackSession) => {
         const userId = requireActiveReporter(session)
         const db = await resolveDb()
         if (!runtime?.skipLegalCheck) {
@@ -191,7 +200,7 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
     }
 
     const checkReport = async (
-        session: ContactSession,
+        session: FeedbackSession,
         targetName: string,
         entity: string,
         load: (
@@ -205,7 +214,7 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
         if (self)
             fail(
                 'BAD_REQUEST',
-                'CONTACT_SELF_REPORT',
+                'FEEDBACK_SELF_REPORT',
                 entity === 'user'
                     ? 'You cannot report yourself.'
                     : `You cannot report your own ${entity}.`,
@@ -213,12 +222,12 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
         if (duplicate)
             fail(
                 'CONFLICT',
-                'CONTACT_DUPLICATE_REPORT',
+                'FEEDBACK_DUPLICATE_REPORT',
                 `You already have an unresolved report for this ${entity}.`,
             )
     }
 
-    return contact({
+    return feedback({
         limits: { createsPerMinute: false },
         guard: async ({ model, session, headers }) => {
             if (runtime?.skipRateLimit) return
@@ -235,7 +244,7 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
                 if (getErrorStatusCode(error) === 429)
                     fail(
                         'TOO_MANY_REQUESTS',
-                        'CONTACT_RATE_LIMIT',
+                        'FEEDBACK_RATE_LIMIT',
                         'Too many requests. Please try again later.',
                     )
                 fail(
@@ -245,8 +254,8 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
                 )
             }
         },
-        onHookError: ({ model, id, hook, error }) => {
-            contactLog.error('Contact hook failed', { model, id, hook, error })
+        onHookError: ({ model, operation, id, hook, error }) => {
+            feedbackPluginLog.error('Feedback hook failed', { model, operation, id, hook, error })
         },
         defaults: {
             schema: {
@@ -257,10 +266,7 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
                     },
                 },
             },
-            states: {
-                open: { default: true },
-                resolved: {},
-            },
+            states: defineStates(['open', 'resolved']),
             list: {
                 orderBy: ['createdAt', 'updatedAt'],
                 count: true,
@@ -270,7 +276,7 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
                     requireActiveReporter(session)
                     return true
                 },
-                list: ({ session }) => (isAdminSession(session) ? { where: [] } : false),
+                list: ({ session }) => (isAdminSession(session) ? allowAllScope : false),
                 read: ({ session }) => isAdminSession(session),
                 transition: ({ session }) => isAdminSession(session),
             },
@@ -304,18 +310,14 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
             feedback: {
                 schema: {
                     modelName: 'feedback',
-                    fields: {
-                        userId: {
-                            references: { model: 'user', field: 'id', onDelete: 'set null' },
-                        },
-                    },
+                    ...userReference('set null'),
                 },
                 fields: {
                     fingerprint: {
                         type: 'string',
                         required: true,
                         input: false,
-                        resolve: ({ headers }: ContactResolveContext) =>
+                        resolve: ({ headers }: FeedbackResolveContext) =>
                             resolveFingerprint(headers),
                     },
                     comment: {
@@ -333,10 +335,7 @@ export const createAvatioContactPlugin = (runtime?: AvatioAuthPluginRuntime) => 
                     anonymousScope: ({ headers }) => resolveFingerprint(headers),
                 },
                 list: { filters: ['state', 'createdAt', 'fingerprint'] },
-                states: {
-                    open: { default: true },
-                    closed: {},
-                },
+                states: defineStates(['open', 'closed']),
                 access: { create: () => true },
                 hooks: {
                     create: {

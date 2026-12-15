@@ -12,7 +12,7 @@ const { data, refresh } = await useAsyncData(
             await callAuth(
                 client,
                 (c) =>
-                    c.contact.feedback.list({
+                    c.feedback.feedback.list({
                         filters: state
                             ? [{ field: 'state', operator: 'eq', value: state }]
                             : undefined,

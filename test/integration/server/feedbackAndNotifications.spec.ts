@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 
+import { feedbackDateHeader } from 'better-feedback'
+import { notificationDateHeader } from 'better-notif'
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
@@ -61,7 +63,7 @@ const createSessionUser = async (
     }
 }
 
-describe('better-notif and better-contact integration', () => {
+describe('better-notif and better-feedback integration', () => {
     let ctx: TestDb | undefined
 
     const setup = () => {
@@ -161,7 +163,7 @@ describe('better-notif and better-contact integration', () => {
             headers: recipient.headers(),
         })
         expect(listRes.status).toBe(200)
-        expect(listRes.headers.get('x-better-notif-date-paths')).toBeTruthy()
+        expect(listRes.headers.get(notificationDateHeader)).toBeTruthy()
         const listJson = (await listRes.json()) as {
             notifications: {
                 id: string
@@ -227,6 +229,24 @@ describe('better-notif and better-contact integration', () => {
             body: { id: notifId, archived: true },
         })
         expect(archiveRes.status).toBe(403)
+
+        // Unsafe actionUrl values (e.g. javascript: scheme) are rejected by safeHrefSchema.
+        await expect(
+            auth.api.sendNotification({
+                body: {
+                    recipients: [recipient.id],
+                    idempotencyKey: 'unsafe-url:1',
+                    notification: {
+                        type: 'system_announcement',
+                        payload: { content: 'bad link' },
+                        actionUrl: 'javascript:alert(1)',
+                    },
+                },
+            }),
+        ).rejects.toMatchObject({
+            statusCode: 400,
+            body: { code: 'NOTIFICATION_INVALID_FIELDS' },
+        })
     })
 
     it('handles anonymous feedbacks with HMAC fingerprint, idempotency scope, sanitization, and admin transitions', async () => {
@@ -240,7 +260,7 @@ describe('better-notif and better-contact integration', () => {
         })
         const idemKey = '11111111-1111-4111-8111-111111111111'
 
-        const createRes = await authRequest(auth, '/contact/feedback/create', {
+        const createRes = await authRequest(auth, '/feedback/feedback/create', {
             headers: clientIpHeaders,
             body: {
                 idempotencyKey: idemKey,
@@ -266,7 +286,7 @@ describe('better-notif and better-contact integration', () => {
         })
 
         // Same IP + key + content replays receipt.
-        const replayRes = await authRequest(auth, '/contact/feedback/create', {
+        const replayRes = await authRequest(auth, '/feedback/feedback/create', {
             headers: clientIpHeaders,
             body: {
                 idempotencyKey: idemKey,
@@ -280,7 +300,7 @@ describe('better-notif and better-contact integration', () => {
         expect(await replayRes.json()).toMatchObject({ id: created.id, replayed: true })
 
         // Same IP + key + different content returns 409 conflict.
-        const conflictRes = await authRequest(auth, '/contact/feedback/create', {
+        const conflictRes = await authRequest(auth, '/feedback/feedback/create', {
             headers: clientIpHeaders,
             body: {
                 idempotencyKey: idemKey,
@@ -290,7 +310,7 @@ describe('better-notif and better-contact integration', () => {
         expect(conflictRes.status).toBe(409)
 
         // Different anonymous IP creates its own record instead of colliding.
-        const otherIpRes = await authRequest(auth, '/contact/feedback/create', {
+        const otherIpRes = await authRequest(auth, '/feedback/feedback/create', {
             headers: { 'cf-connecting-ip': '203.0.113.11' },
             body: {
                 idempotencyKey: idemKey,
@@ -303,19 +323,19 @@ describe('better-notif and better-contact integration', () => {
         expect(otherIpJson.id).not.toBe(created.id)
 
         // Non-admin list and transition fail closed.
-        const userList = await authRequest(auth, '/contact/feedback/list', {
+        const userList = await authRequest(auth, '/feedback/feedback/list', {
             headers: regular.headers(),
             body: {},
         })
         expect(userList.status).toBe(403)
-        const userTransition = await authRequest(auth, '/contact/feedback/transition', {
+        const userTransition = await authRequest(auth, '/feedback/feedback/transition', {
             headers: regular.headers(),
             body: { id: created.id, revision: 0, state: 'closed' },
         })
         expect(userTransition.status).toBe(404)
 
         // Admin lists and closes with revision concurrency + audit log.
-        const adminList = await authRequest(auth, '/contact/feedback/list', {
+        const adminList = await authRequest(auth, '/feedback/feedback/list', {
             headers: admin.headers(),
             body: {
                 filters: [{ field: 'state', operator: 'eq', value: 'open' }],
@@ -323,12 +343,12 @@ describe('better-notif and better-contact integration', () => {
             },
         })
         expect(adminList.status).toBe(200)
-        expect(adminList.headers.get('x-better-contact-date-paths')).toBeTruthy()
+        expect(adminList.headers.get(feedbackDateHeader)).toBeTruthy()
         expect(
             ((await adminList.json()) as { records: { id: string }[] }).records.length,
         ).toBeGreaterThanOrEqual(2)
 
-        const closeRes = await authRequest(auth, '/contact/feedback/transition', {
+        const closeRes = await authRequest(auth, '/feedback/feedback/transition', {
             headers: admin.headers(),
             body: { id: created.id, revision: 0, state: 'closed' },
         })
@@ -338,7 +358,7 @@ describe('better-notif and better-contact integration', () => {
             record: { id: created.id, state: 'closed' },
         })
 
-        const staleRes = await authRequest(auth, '/contact/feedback/transition', {
+        const staleRes = await authRequest(auth, '/feedback/feedback/transition', {
             headers: admin.headers(),
             body: { id: created.id, revision: 0, state: 'open' },
         })
@@ -367,10 +387,10 @@ describe('better-notif and better-contact integration', () => {
             { id: 'setup-private', userId: targetOwner.id, name: 'Private Setup', public: false },
         ])
 
-        // Unauthenticated and banned reporters are rejected.
+        // Unauthenticated callers fail idempotency scope (403); banned reporters fail access policy (403).
         expect(
             (
-                await authRequest(auth, '/contact/item-report/create', {
+                await authRequest(auth, '/feedback/item-report/create', {
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222221',
                         data: { catalogItemId: itemId, nameError: true },
@@ -380,7 +400,7 @@ describe('better-notif and better-contact integration', () => {
         ).toBe(403)
         expect(
             (
-                await authRequest(auth, '/contact/item-report/create', {
+                await authRequest(auth, '/feedback/item-report/create', {
                     headers: bannedReporter.headers(),
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222222',
@@ -393,7 +413,7 @@ describe('better-notif and better-contact integration', () => {
         // Validation / target invariants.
         expect(
             (
-                await authRequest(auth, '/contact/item-report/create', {
+                await authRequest(auth, '/feedback/item-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222223',
@@ -409,7 +429,7 @@ describe('better-notif and better-contact integration', () => {
         ).toBe(400)
         expect(
             (
-                await authRequest(auth, '/contact/item-report/create', {
+                await authRequest(auth, '/feedback/item-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222224',
@@ -420,7 +440,7 @@ describe('better-notif and better-contact integration', () => {
         ).toBe(404)
         expect(
             (
-                await authRequest(auth, '/contact/setup-report/create', {
+                await authRequest(auth, '/feedback/setup-report/create', {
                     headers: targetOwner.headers(),
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222225',
@@ -431,7 +451,7 @@ describe('better-notif and better-contact integration', () => {
         ).toBe(400)
         expect(
             (
-                await authRequest(auth, '/contact/setup-report/create', {
+                await authRequest(auth, '/feedback/setup-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222226',
@@ -442,7 +462,7 @@ describe('better-notif and better-contact integration', () => {
         ).toBe(404)
         expect(
             (
-                await authRequest(auth, '/contact/user-report/create', {
+                await authRequest(auth, '/feedback/user-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222227',
@@ -453,7 +473,7 @@ describe('better-notif and better-contact integration', () => {
         ).toBe(400)
         expect(
             (
-                await authRequest(auth, '/contact/user-report/create', {
+                await authRequest(auth, '/feedback/user-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '22222222-2222-4222-8222-222222222228',
@@ -464,7 +484,7 @@ describe('better-notif and better-contact integration', () => {
         ).toBe(404)
 
         // Valid creation + duplicate open report prevention + transition + re-report after resolve.
-        const itemCreate = await authRequest(auth, '/contact/item-report/create', {
+        const itemCreate = await authRequest(auth, '/feedback/item-report/create', {
             headers: reporter.headers(),
             body: {
                 idempotencyKey: '33333333-3333-4333-8333-333333333331',
@@ -476,7 +496,7 @@ describe('better-notif and better-contact integration', () => {
 
         expect(
             (
-                await authRequest(auth, '/contact/item-report/create', {
+                await authRequest(auth, '/feedback/item-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '33333333-3333-4333-8333-333333333332',
@@ -488,7 +508,7 @@ describe('better-notif and better-contact integration', () => {
 
         expect(
             (
-                await authRequest(auth, '/contact/setup-report/create', {
+                await authRequest(auth, '/feedback/setup-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '33333333-3333-4333-8333-333333333333',
@@ -500,7 +520,7 @@ describe('better-notif and better-contact integration', () => {
 
         expect(
             (
-                await authRequest(auth, '/contact/user-report/create', {
+                await authRequest(auth, '/feedback/user-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '33333333-3333-4333-8333-333333333334',
@@ -513,14 +533,14 @@ describe('better-notif and better-contact integration', () => {
         // Non-admin transition fails closed; admin transition succeeds and logs audit event.
         expect(
             (
-                await authRequest(auth, '/contact/item-report/transition', {
+                await authRequest(auth, '/feedback/item-report/transition', {
                     headers: reporter.headers(),
                     body: { id: itemReportId, revision: 0, state: 'resolved' },
                 })
             ).status,
         ).toBe(404)
 
-        const resolvedRes = await authRequest(auth, '/contact/item-report/transition', {
+        const resolvedRes = await authRequest(auth, '/feedback/item-report/transition', {
             headers: admin.headers(),
             body: { id: itemReportId, revision: 0, state: 'resolved' },
         })
@@ -541,7 +561,7 @@ describe('better-notif and better-contact integration', () => {
         // Re-reporting the same item succeeds once the prior report is resolved.
         expect(
             (
-                await authRequest(auth, '/contact/item-report/create', {
+                await authRequest(auth, '/feedback/item-report/create', {
                     headers: reporter.headers(),
                     body: {
                         idempotencyKey: '33333333-3333-4333-8333-333333333335',
