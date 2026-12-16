@@ -29,10 +29,12 @@ describe('credential-free dependency bootstrap', () => {
                     '--registry',
                     'https://registry.npmjs.org',
                 ])
-                expect(options.env.CLOUDFLARE_API_TOKEN).toBeUndefined()
-                expect(options.env.GITHUB_TOKEN).toBeUndefined()
-                expect(options.env.FUTURE_CREDENTIAL).toBeUndefined()
-                expect(options.env.NODE_OPTIONS).toBeUndefined()
+                expect([
+                    options.env.CLOUDFLARE_API_TOKEN,
+                    options.env.GITHUB_TOKEN,
+                    options.env.FUTURE_CREDENTIAL,
+                    options.env.NODE_OPTIONS,
+                ]).toEqual([undefined, undefined, undefined, undefined])
                 expect(options.env.PATH).toBe(outer.PATH)
                 home = options.env.HOME
                 expect(home).not.toBe(outer.HOME)

@@ -1,59 +1,63 @@
-import { createError, type H3Event } from '@nuxt/nitro-server/h3'
-import { drizzle } from 'drizzle-orm/d1'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createError, type H3Event } from 'nitro/h3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { relations } from '../../../database/relations'
 import { executeAppBatch, type AppDatabase } from '../../../server/utils/database'
 import {
     claimIdempotencyRequest,
     completeIdempotencyRequest,
+    releaseIdempotencyRequest,
 } from '../../../server/utils/idempotency'
 import sanitizeObject from '../../../server/utils/sanitizeObject'
-import { createTestD1 } from '../../helpers/d1'
+import { createTestDb, qAll, qOne } from '../../helpers/d1'
 
-let database: ReturnType<typeof createTestD1>
-let db: AppDatabase
+let ctx: ReturnType<typeof createTestDb>
 const translate = vi.fn()
 
 beforeEach(() => {
-    database = createTestD1()
-    db = drizzle(database.binding, { relations })
+    ctx = createTestDb()
+    ctx.sqlite
+        .prepare(
+            "INSERT INTO users (id, name, username, display_username, email) VALUES ('admin', 'Admin', 'admin', 'admin', 'admin@example.com')",
+        )
+        .run()
     translate.mockReset()
-    Object.entries({
+    for (const [k, v] of Object.entries({
         createError,
         logger: () => ({ error: vi.fn() }),
-        promiseEventHandler: (handler: unknown) => handler,
+        promiseEventHandler: (h: unknown) => h,
         requireUserSession: async () => ({ user: { id: 'admin' } }),
         validateBody: async () => ({ slug: 'release', title: '更新', markdown: '**内容**' }),
         getHeader: () => '4ecb4ccc-216c-4a66-b538-0a83f55fb9cc',
         useAiCapabilities: () => ({ changelogTranslator: { translate } }),
         claimIdempotencyRequest,
         completeIdempotencyRequest,
+        releaseIdempotencyRequest,
         executeAppBatch,
         sanitizeObject,
         invalidateCacheResources: vi.fn(),
         EDGE_CACHE_TAGS: { changelogs: 'changelogs' },
-    }).forEach(([key, value]) => vi.stubGlobal(key, value))
+    }))
+        vi.stubGlobal(k, v)
 })
 afterEach(() => {
-    database.sqlite.close()
+    ctx.sqlite.close()
     vi.unstubAllGlobals()
     vi.resetModules()
 })
 
-const createChangelog = async (db: AppDatabase) => {
-    const handler = (await import('../../../layers/admin/server/api/admin/changelogs/index.post'))
-        .default as unknown as (context: { db: AppDatabase; event: H3Event }) => Promise<unknown>
-    return handler({ db, event: {} as H3Event })
-}
+const createChangelog = async () =>
+    (
+        (await import('../../../layers/admin/server/api/admin/changelogs/index.post'))
+            .default as unknown as (c: { db: AppDatabase; event: H3Event }) => Promise<unknown>
+    )({ db: ctx.db, event: {} as H3Event })
 
 describe('changelog translation persistence', () => {
-    it('sanitizes semantic translation output at the POST storage boundary', async () => {
-        translate.mockResolvedValue({
+    it('sanitizes semantic translation output at the POST storage boundary and rolls back on failure', async () => {
+        translate.mockResolvedValueOnce({
             title: '<script>alert(1)</script>Safe title',
             content: '**Safe**<script>alert(1)</script>',
         })
-        await expect(createChangelog(db)).resolves.toEqual({ slug: 'release' })
+        await expect(createChangelog()).resolves.toEqual({ slug: 'release' })
         expect(translate).toHaveBeenCalledWith({
             title: '更新',
             content: '**内容**',
@@ -61,11 +65,10 @@ describe('changelog translation persistence', () => {
             targetLocale: 'English',
         })
         expect(
-            database.sqlite
-                .prepare(
-                    'SELECT changelog_slug, locale, title, markdown, ai_generated FROM changelog_i18ns',
-                )
-                .all(),
+            qAll(
+                ctx.sqlite,
+                'SELECT changelog_slug, locale, title, markdown, ai_generated FROM changelog_i18ns',
+            ),
         ).toEqual([
             {
                 changelog_slug: 'release',
@@ -75,15 +78,25 @@ describe('changelog translation persistence', () => {
                 ai_generated: 1,
             },
         ])
-        expect(database.sqlite.prepare('SELECT status FROM idempotency_requests').get()).toEqual({
+        expect(qOne(ctx.sqlite, 'SELECT status FROM idempotency_requests')).toEqual({
             status: 'completed',
         })
+        expect(
+            qAll(ctx.sqlite, 'SELECT user_id, action, target_type, target_id FROM audit_logs'),
+        ).toEqual([
+            {
+                user_id: 'admin',
+                action: 'changelog_create',
+                target_type: 'changelog',
+                target_id: 'release',
+            },
+        ])
     })
 
     it('leaves no changelog rows when translation fails', async () => {
-        translate.mockRejectedValue(new Error('Invalid translation output'))
-        await expect(createChangelog(db)).rejects.toMatchObject({ statusCode: 500 })
-        expect(database.sqlite.prepare('SELECT * FROM changelogs').all()).toEqual([])
-        expect(database.sqlite.prepare('SELECT * FROM changelog_i18ns').all()).toEqual([])
+        translate.mockRejectedValueOnce(new Error('Invalid translation output'))
+        await expect(createChangelog()).rejects.toMatchObject({ statusCode: 500 })
+        expect(qAll(ctx.sqlite, 'SELECT * FROM changelogs')).toEqual([])
+        expect(qAll(ctx.sqlite, 'SELECT * FROM changelog_i18ns')).toEqual([])
     })
 })

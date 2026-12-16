@@ -2,9 +2,6 @@ import { cumulativeDailySeries } from '../../server/utils/insightProviders'
 
 describe('application insight series', () => {
     it('keeps the range-start baseline and fills cumulative UTC days', () => {
-        const from = new Date('2026-08-01T00:00:00.000Z')
-        const to = new Date('2026-08-03T12:00:00.000Z')
-
         expect(
             cumulativeDailySeries(
                 10,
@@ -12,8 +9,8 @@ describe('application insight series', () => {
                     { day: '2026-08-01', count: 2 },
                     { day: '2026-08-03', count: 3 },
                 ],
-                from,
-                to,
+                new Date('2026-08-01T00:00:00.000Z'),
+                new Date('2026-08-03T12:00:00.000Z'),
             ),
         ).toEqual([
             { time: '2026-08-01T00:00:00.000Z', value: 10 },

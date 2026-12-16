@@ -2,27 +2,24 @@ import { providerAdmissionOptions, providerAdmissionRules } from '@@/database/sc
 import { writableAppConfigSchema } from '@avatio/core/contracts'
 import { and, eq, or, sql } from 'drizzle-orm'
 
+const optionKey = (p: string, f: string, v: string) => JSON.stringify([p, f, v])
+
 export default promiseEventHandler(async ({ db, event }) => {
-    await requireAdminSession(event)
+    const session = await requireAdminSession(event)
     const config = await validateBody(writableAppConfigSchema, { sanitize: true })
     const [registry, existingOptions] = await Promise.all([
         getCatalogProviderRegistry(),
         db.select().from(providerAdmissionOptions),
     ])
-    const optionKey = (providerKey: string, facetKey: string, valueKey: string) =>
-        JSON.stringify([providerKey, facetKey, valueKey])
     const optionByKey = new Map(
-        existingOptions.map((option) => [
-            optionKey(option.providerKey, option.facetKey, option.valueKey),
-            option,
-        ]),
+        existingOptions.map((o) => [optionKey(o.providerKey, o.facetKey, o.valueKey), o]),
     )
     const configuredFacets = registry
         .values()
-        .flatMap((provider) =>
-            (provider.admission?.facets ?? [])
-                .filter(({ discovery }) => discovery === 'configured-only')
-                .map(({ key }) => ({ providerKey: provider.key, facetKey: key })),
+        .flatMap((p) =>
+            (p.admission?.facets ?? [])
+                .filter((f) => f.discovery === 'configured-only')
+                .map((f) => ({ providerKey: p.key, facetKey: f.key })),
         )
     const configuredOptions: (typeof providerAdmissionOptions.$inferInsert)[] = []
     const rules: (typeof providerAdmissionRules.$inferInsert)[] = []
@@ -30,10 +27,9 @@ export default promiseEventHandler(async ({ db, event }) => {
 
     for (const input of config.providerAdmissionRules) {
         const provider = registry.get(input.providerKey)
-        const facet = provider?.admission?.facets.find(({ key }) => key === input.facetKey)
+        const facet = provider?.admission?.facets.find((f) => f.key === input.facetKey)
         if (!provider || !facet)
             throw serverError.badRequest({ responseMessage: 'Unknown provider admission facet.' })
-
         const option =
             facet.discovery === 'observed'
                 ? optionByKey.get(optionKey(provider.key, facet.key, input.valueKey))
@@ -44,19 +40,10 @@ export default promiseEventHandler(async ({ db, event }) => {
         if (seen.has(key))
             throw serverError.badRequest({ responseMessage: 'Duplicate provider admission rule.' })
         seen.add(key)
+        const base = { providerKey: provider.key, facetKey: facet.key, valueKey: option.valueKey }
         if (facet.discovery === 'configured-only')
-            configuredOptions.push({
-                providerKey: provider.key,
-                facetKey: facet.key,
-                valueKey: option.valueKey,
-                label: option.label,
-            })
-        rules.push({
-            providerKey: provider.key,
-            facetKey: facet.key,
-            valueKey: option.valueKey,
-            decision: input.decision,
-        })
+            configuredOptions.push({ ...base, label: option.label })
+        rules.push({ ...base, decision: input.decision })
     }
 
     const queries: Parameters<typeof executeAppBatch>[1] = [db.delete(providerAdmissionRules)]
@@ -66,10 +53,10 @@ export default promiseEventHandler(async ({ db, event }) => {
                 .delete(providerAdmissionOptions)
                 .where(
                     or(
-                        ...configuredFacets.map(({ providerKey, facetKey }) =>
+                        ...configuredFacets.map((f) =>
                             and(
-                                eq(providerAdmissionOptions.providerKey, providerKey),
-                                eq(providerAdmissionOptions.facetKey, facetKey),
+                                eq(providerAdmissionOptions.providerKey, f.providerKey),
+                                eq(providerAdmissionOptions.facetKey, f.facetKey),
                             ),
                         ),
                     ),
@@ -91,5 +78,12 @@ export default promiseEventHandler(async ({ db, event }) => {
         )
     if (rules.length) queries.push(db.insert(providerAdmissionRules).values(rules))
     await executeAppBatch(db, queries)
+    await createAuditLog(db, {
+        userId: session?.user?.id ?? null,
+        action: 'config_update',
+        targetType: 'config',
+        targetId: 'provider-admission',
+        details: JSON.stringify({ ruleCount: rules.length }),
+    })
     return readAppConfig(db, event)
 })

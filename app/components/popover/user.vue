@@ -1,28 +1,17 @@
 <script lang="ts" setup>
-interface Props {
-    user: {
-        username: string
-        name: string
-        image: string | null
-        badges?: { badge: UserBadge }[]
-    }
-}
-const { user } = defineProps<Props>()
-
-const emit = defineEmits(['click'])
+const { user } = defineProps<{
+    user: { username: string; name: string; image: string | null; badges?: { badge: UserBadge }[] }
+}>()
+defineEmits(['click'])
 </script>
 
 <template>
     <UPopover mode="hover" :ui="{ content: 'flex items-center gap-0.5 px-2' }">
         <slot />
-
         <template #content>
             <NuxtLink :to="`/@${user.username}`" class="flex max-w-48 py-2 pr-1">
                 <LazyUUser
-                    :avatar="{
-                        src: user.image || undefined,
-                        icon: 'mingcute:user-3-fill',
-                    }"
+                    :avatar="{ src: user.image || undefined, icon: 'mingcute:user-3-fill' }"
                     :description="`@${user.username}`"
                     :ui="{
                         name: 'flex gap-1 items-center',

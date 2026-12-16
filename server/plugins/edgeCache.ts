@@ -1,54 +1,57 @@
-import type { H3Event } from '@nuxt/nitro-server/h3'
-import type { RenderResponse } from 'nitropack/types'
+import type { H3Event } from 'nitro/h3'
+
+const STRIPPED_HEADERS = new Set(['cache-control', 'cloudflare-cdn-cache-control', 'cache-tag'])
 
 const withoutCacheHeaders = (headers: Record<string, string>, preserveVary = false) =>
     Object.fromEntries(
         Object.entries(headers).filter(([key]) => {
-            const normalizedKey = key.toLowerCase()
-            return (
-                normalizedKey !== 'cache-control' &&
-                normalizedKey !== 'cloudflare-cdn-cache-control' &&
-                normalizedKey !== 'cache-tag' &&
-                (preserveVary || normalizedKey !== 'vary')
-            )
+            const k = key.toLowerCase()
+            return !STRIPPED_HEADERS.has(k) && (preserveVary || k !== 'vary')
         }),
     )
 
-const getNoStoreHeaders = (headers: Record<string, string>) => ({
-    ...withoutCacheHeaders(headers, true),
-    'Cache-Control': NO_STORE_CACHE_CONTROL,
-})
+const getHeaderIgnoreCase = (headers: Record<string, string>, target: string) => {
+    for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() === target) return v
+    return undefined
+}
 
-const getPublicCacheHeaders = (
-    headers: Record<string, string>,
-    cacheHeaders: Record<string, string>,
-) => ({
-    ...withoutCacheHeaders(headers),
-    ...cacheHeaders,
-})
-
-const applyPublicDocumentCache = (response: Partial<RenderResponse>, event: H3Event) => {
+const applyPublicDocumentCache = (
+    response: { statusCode?: number; headers?: Record<string, string> },
+    event: H3Event,
+) => {
     const headers = response.headers ?? {}
+    const reqHeaders = event.req?.headers ?? event.headers
     const cacheHeaders = getDocumentCacheHeaders(
         getRequestURL(event).pathname,
         response.statusCode ?? 200,
-        event.headers.get('cookie'),
+        reqHeaders?.get('cookie'),
+        reqHeaders?.get('authorization'),
+        getHeaderIgnoreCase(headers, 'set-cookie'),
     )
-
-    if (cacheHeaders['Cache-Control'] === NO_STORE_CACHE_CONTROL) {
-        response.headers = getNoStoreHeaders(headers)
-        return
-    }
-
-    response.headers = getPublicCacheHeaders(headers, cacheHeaders)
+    const isNoStore = cacheHeaders['Cache-Control'] === NO_STORE_CACHE_CONTROL
+    response.headers = { ...withoutCacheHeaders(headers, isNoStore), ...cacheHeaders }
 }
 
 export default defineNitroPlugin((nitroApp) => {
-    nitroApp.hooks.hook('render:response', (response, context) => {
-        applyPublicDocumentCache(response, context.event)
-    })
-
-    nitroApp.hooks.hook('beforeResponse', (event) => {
-        if (!getResponseHeader(event, 'Cloudflare-CDN-Cache-Control')) applyNoStoreCache(event)
+    nitroApp.hooks.hook('render:response', (response, context) =>
+        applyPublicDocumentCache(response, context.event),
+    )
+    nitroApp.hooks.hook('response', (res, event) => {
+        const reqHeaders = (event as H3Event)?.req?.headers
+        const hasVaryCookie = (res.headers.get('Vary') ?? '')
+            .split(',')
+            .some((value) => value.trim().toLowerCase() === 'cookie')
+        const isPrivateRequestOrResponse =
+            Boolean(res.headers.get('Set-Cookie')) ||
+            Boolean(reqHeaders?.get('authorization')?.trim()) ||
+            (hasVaryCookie && hasBetterAuthSessionCookie(reqHeaders?.get('cookie')))
+        if (isPrivateRequestOrResponse) {
+            res.headers.delete('Cloudflare-CDN-Cache-Control')
+            res.headers.delete('Cache-Tag')
+            res.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL)
+            return
+        }
+        if (!res.headers.get('Cloudflare-CDN-Cache-Control'))
+            res.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL)
     })
 })

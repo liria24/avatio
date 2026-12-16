@@ -1,31 +1,41 @@
-import type { z } from 'zod'
-import { notifications } from '~~/database/schema'
+import type { H3Event } from 'nitro/h3'
 
-type Body = Omit<z.input<typeof notificationsInsertSchema>, 'payload'> & {
+interface CreateNotificationInput {
+    userId: string
+    type: NotificationType
     payload: NotificationPayload
+    actionUrl?: string | null
+    banner?: boolean
+    idempotencyKey?: string
 }
 
-export default async (db: ReturnType<typeof useDB>, body: Body): Promise<{ id: string } | null> => {
-    const log = logger('createNotification')
-
+export default async (
+    event: H3Event,
+    input: CreateNotificationInput,
+): Promise<{ id: string } | null> => {
     try {
-        const { userId, type, payload, actionUrl, banner, dedupeKey } = body
-        const [result] = await db
-            .insert(notifications)
-            .values({
-                userId,
-                type,
-                payload,
-                actionUrl,
-                banner,
-                dedupeKey,
-            })
-            .onConflictDoNothing()
-            .returning({ id: notifications.id })
-
-        return result || null
+        const { results } = await serverAuth(event).api.sendNotification({
+            headers: event.headers,
+            body: {
+                recipients: [input.userId],
+                idempotencyKey: input.idempotencyKey ?? crypto.randomUUID(),
+                notification: {
+                    type: input.type,
+                    payload: input.payload,
+                    actionUrl: input.actionUrl ?? null,
+                    banner: input.banner ?? false,
+                },
+            },
+        })
+        const first = results[0]
+        if (!first) return null
+        if (first.status === 'created' || first.status === 'duplicate')
+            return { id: first.notification.id }
+        if (first.status === 'failed')
+            logger('createNotification').error('Failed to create notification:', first.error)
+        return null
     } catch (error) {
-        log.error('Failed to create notification:', error)
+        logger('createNotification').error('Failed to create notification:', error)
         return null
     }
 }

@@ -1,9 +1,24 @@
-import packageJson from '../package.json'
+import { version } from '../package.json'
+
+const noLoadingAnim = {
+    compoundVariants: [
+        { loading: true, leading: true, class: { leadingIcon: 'animate-none' } },
+        { loading: true, leading: false, trailing: true, class: { trailingIcon: 'animate-none' } },
+    ],
+}
+const itemNoAnim = { variants: { loading: { true: { itemLeadingIcon: 'animate-none' } } } }
+const link = (label: string, pattern: RegExp, icon: string, iconSize?: number) => ({
+    label,
+    pattern,
+    icon,
+    ...(iconSize ? { iconSize } : {}),
+})
+const mc = (name: string) => `mingcute:${name}`
 
 export default defineAppConfig({
     app: {
         name: 'Avatio',
-        version: packageJson.version,
+        version,
         site: 'https://avatio.me',
         repo: 'https://github.com/liria24/avatio',
         githubIssue: 'https://github.com/liria24/avatio/issues/new/choose',
@@ -15,450 +30,109 @@ export default defineAppConfig({
         },
     },
     links: [
-        {
-            label: 'Avatio',
-            pattern: /^(www\.)?avatio\.me$/,
-            icon: 'avatio:avatio',
-        },
-        {
-            label: 'Liria',
-            pattern: /^(.*\.)?liria\.me$/,
-            icon: 'avatio:liria',
-        },
-
-        // VR-SNS
-        {
-            label: 'VRChat',
-            pattern: /^(.*\.)?vrchat\.com$/,
-            icon: 'simple-icons:vrchat',
-            iconSize: 38,
-        },
-
-        // Social
-        {
-            label: 'Twitter',
-            pattern: /^(www\.)?twitter\.com$/,
-            icon: 'mingcute:twitter-fill',
-        },
-        {
-            label: 'X',
-            pattern: /^(www\.)?x\.com$/,
-            icon: 'mingcute:social-x-fill',
-        },
-        {
-            label: 'Bluesky',
-            pattern: /^(www\.)?bsky\.app$/,
-            icon: 'mingcute:bluesky-social-fill',
-        },
-        {
-            // mixi.jp -> mixi
-            // mixi.social -> mixi 2
-            label: 'mixi',
-            pattern: /^(.*\.)?mixi\.(jp|social)$/,
-            icon: 'entypo-social:mixi',
-        },
-        {
-            label: 'Facebook',
-            pattern: /^(www\.)?facebook\.com$/,
-            icon: 'mingcute:facebook-fill',
-        },
-        {
-            label: 'Discord',
-            pattern: /^(www\.)?discord(app)?\.com$/,
-            icon: 'mingcute:discord-fill',
-        },
-        {
-            label: 'Instagram',
-            pattern: /^(www\.)?instagram\.com$/,
-            icon: 'mingcute:instagram-fill',
-        },
-        {
-            label: 'Threads',
-            pattern: /^(www\.)?threads\.net$/,
-            icon: 'mingcute:threads-fill',
-        },
-        {
-            label: 'Pinterest',
-            pattern: /^(www\.)?pinterest\.com$/,
-            icon: 'mingcute:pinterest-fill',
-        },
-        {
-            label: 'Reddit',
-            pattern: /^(www\.)?reddit\.com$/,
-            icon: 'mingcute:reddit-fill',
-        },
-        {
-            label: 'Tumblr',
-            pattern: /^(www\.)?tumblr\.com$/,
-            icon: 'simple-icons:tumblr',
-        },
-
-        // Media
-        {
-            label: 'YouTube',
-            pattern: /^(www\.)?youtube\.com$/,
-            icon: 'mingcute:youtube-fill',
-        },
-        {
-            label: 'Twitch',
-            pattern: /^(www\.)?twitch\.tv$/,
-            icon: 'mingcute:twitch-fill',
-        },
-        {
-            label: 'TikTok',
-            pattern: /^(www\.)?tiktok\.com$/,
-            icon: 'mingcute:tiktok-fill',
-        },
-        {
-            label: 'Vimeo',
-            pattern: /^(www\.)?vimeo\.com$/,
-            icon: 'simple-icons:vimeo',
-        },
-        {
-            label: 'Niconico',
-            pattern: /^(www\.)?nicovideo\.jp$/,
-            icon: 'simple-icons:niconico',
-        },
-        {
-            label: 'Bilibili',
-            pattern: /^(www\.)?bilibili\.com$/,
-            icon: 'mingcute:bilibili-fill',
-        },
-        {
-            label: 'Pixiv',
-            pattern: /^(www\.)?pixiv\.net$/,
-            icon: 'simple-icons:pixiv',
-        },
-        {
-            label: 'ArtStation',
-            pattern: /^(.*\.)?artstation\.com$/,
-            icon: 'simple-icons:artstation',
-        },
-        {
-            label: 'SoundCloud',
-            pattern: /^(m\.)?soundcloud\.com$/,
-            icon: 'simple-icons:soundcloud',
-        },
-        {
-            label: 'Spotify',
-            pattern: /^(open\.)?spotify\.com$/,
-            icon: 'mingcute:spotify-fill',
-        },
-        {
-            // Short link on Dub
-            label: 'Spotify',
-            pattern: /^spti\.fi$/,
-            icon: 'mingcute:spotify-fill',
-        },
-
-        {
-            label: 'BOOTH',
-            pattern: /^(.*\.)?booth\.pm$/,
-            icon: 'avatio:booth',
-        },
-        {
-            label: 'GitHub',
-            pattern: /^github\.com$/,
-            icon: 'mingcute:github-fill',
-        },
-        {
-            // Short link on Dub
-            label: 'GitHub',
-            pattern: /^git\.new$/,
-            icon: 'mingcute:github-fill',
-        },
-        {
-            label: 'Google',
-            pattern: /^.*\.google\.com$/,
-            icon: 'mingcute:google-fill',
-        },
-        {
-            label: 'Steam',
-            pattern: /^(www\.)?steamcommunity\.com$/,
-            icon: 'mingcute:steam-fill',
-        },
-        {
-            label: 'Patreon',
-            pattern: /^(www\.)?patreon\.com$/,
-            icon: 'simple-icons:patreon',
-        },
-        {
-            label: 'Amazon',
-            pattern:
-                /^(www\.)?amazon\.(com|jp|co.jp|com.au|com.br|ca|fr|de|in|it|com.mx|nl|sg|es|com.tr|ae|co.uk|cn)$/,
-            icon: 'simple-icons:amazon',
-        },
-        {
-            // Short link on Dub
-            label: 'Amazon',
-            pattern: /^amzn\.id$/,
-            icon: 'simple-icons:amazon',
-        },
-        {
-            label: 'Notion',
-            pattern: /^(.*\.)?notion\.site$/,
-            icon: 'mingcute:notion-fill',
-        },
-        {
-            label: 'Skeb',
-            pattern: /^(www\.)?skeb\.jp$/,
-            icon: 'token:skeb',
-        },
+        link('Avatio', /^(www\.)?avatio\.me$/, 'avatio:avatio'),
+        link('Liria', /^(.*\.)?liria\.me$/, 'avatio:liria'),
+        link('VRChat', /^(.*\.)?vrchat\.com$/, 'simple-icons:vrchat', 38),
+        link('Twitter', /^(www\.)?twitter\.com$/, mc('twitter-fill')),
+        link('X', /^(www\.)?x\.com$/, mc('social-x-fill')),
+        link('Bluesky', /^(www\.)?bsky\.app$/, mc('bluesky-social-fill')),
+        link('mixi', /^(.*\.)?mixi\.(jp|social)$/, 'entypo-social:mixi'),
+        link('Facebook', /^(www\.)?facebook\.com$/, mc('facebook-fill')),
+        link('Discord', /^(www\.)?discord(app)?\.com$/, mc('discord-fill')),
+        link('Instagram', /^(www\.)?instagram\.com$/, mc('instagram-fill')),
+        link('Threads', /^(www\.)?threads\.net$/, mc('threads-fill')),
+        link('Pinterest', /^(www\.)?pinterest\.com$/, mc('pinterest-fill')),
+        link('Reddit', /^(www\.)?reddit\.com$/, mc('reddit-fill')),
+        link('Tumblr', /^(www\.)?tumblr\.com$/, 'simple-icons:tumblr'),
+        link('YouTube', /^(www\.)?youtube\.com$/, mc('youtube-fill')),
+        link('Twitch', /^(www\.)?twitch\.tv$/, mc('twitch-fill')),
+        link('TikTok', /^(www\.)?tiktok\.com$/, mc('tiktok-fill')),
+        link('Vimeo', /^(www\.)?vimeo\.com$/, 'simple-icons:vimeo'),
+        link('Niconico', /^(www\.)?nicovideo\.jp$/, 'simple-icons:niconico'),
+        link('Bilibili', /^(www\.)?bilibili\.com$/, mc('bilibili-fill')),
+        link('Pixiv', /^(www\.)?pixiv\.net$/, 'simple-icons:pixiv'),
+        link('ArtStation', /^(.*\.)?artstation\.com$/, 'simple-icons:artstation'),
+        link('SoundCloud', /^(m\.)?soundcloud\.com$/, 'simple-icons:soundcloud'),
+        link('Spotify', /^(open\.)?spotify\.com$|^spti\.fi$/, mc('spotify-fill')),
+        link('BOOTH', /^(.*\.)?booth\.pm$/, 'avatio:booth'),
+        link('GitHub', /^(github\.com|git\.new)$/, mc('github-fill')),
+        link('Google', /^.*\.google\.com$/, mc('google-fill')),
+        link('Steam', /^(www\.)?steamcommunity\.com$/, mc('steam-fill')),
+        link('Patreon', /^(www\.)?patreon\.com$/, 'simple-icons:patreon'),
+        link(
+            'Amazon',
+            /^((www\.)?amazon\.(com|jp|co\.jp|com\.au|com\.br|ca|fr|de|in|it|com\.mx|nl|sg|es|com\.tr|ae|co\.uk|cn)|amzn\.id)$/,
+            'simple-icons:amazon',
+        ),
+        link('Notion', /^(.*\.)?notion\.site$/, mc('notion-fill')),
+        link('Skeb', /^(www\.)?skeb\.jp$/, 'token:skeb'),
     ],
     ui: {
-        colors: {
-            primary: 'zinc',
-            neutral: 'zinc',
-        },
+        colors: { primary: 'zinc', neutral: 'zinc' },
         icons: {
             loading: 'svg-spinners:ring-resize',
-            arrowDown: 'mingcute:arrow-down-line',
-            arrowLeft: 'mingcute:arrow-left-line',
-            arrowRight: 'mingcute:arrow-right-line',
-            arrowUp: 'mingcute:arrow-up-line',
-            caution: 'mingcute:warning-fill',
-            check: 'mingcute:check-fill',
-            chevronDoubleLeft: 'mingcute:arrows-left-line',
-            chevronDoubleRight: 'mingcute:arrows-right-line',
-            chevronDown: 'mingcute:down-line',
-            chevronLeft: 'mingcute:left-line',
-            chevronRight: 'mingcute:right-line',
-            chevronUp: 'mingcute:up-line',
-            close: 'mingcute:close-line',
-            copy: 'mingcute:copy-2-line',
-            copyCheck: 'mingcute:copy-2-fill',
-            dark: 'mingcute:moon-fill',
-            drag: 'mingcute:dots-fill',
-            ellipsis: 'mingcute:more-1-fill',
-            error: 'mingcute:close-circle-fill',
-            external: 'mingcute:arrow-right-up-line',
-            eye: 'mingcute:eye-2-fill',
-            eyeOff: 'mingcute:eye-close-fill',
-            file: 'mingcute:file-fill',
-            folder: 'mingcute:folder-fill',
-            folderOpen: 'mingcute:folder-open-fill',
-            hash: 'mingcute:hashtag-fill',
-            info: 'mingcute:information-fill',
-            light: 'mingcute:sun-fill',
-            menu: 'mingcute:menu-fill',
-            minus: 'mingcute:minimize-fill',
-            panelClose: 'mingcute:layout-leftbar-close-fill',
-            panelOpen: 'mingcute:layout-leftbar-open-fill',
-            plus: 'mingcute:add-fill',
-            reload: 'mingcute:refresh-2-fill',
-            search: 'mingcute:search-line',
-            stop: 'mingcute:square-fill',
-            success: 'mingcute:check-circle-fill',
-            system: 'mingcute:monitor-fill',
-            tip: 'mingcute:bulb-2-fill',
-            upload: 'mingcute:upload-fill',
-            warning: 'mingcute:alert-fill',
+            arrowDown: mc('arrow-down-line'),
+            arrowLeft: mc('arrow-left-line'),
+            arrowRight: mc('arrow-right-line'),
+            arrowUp: mc('arrow-up-line'),
+            caution: mc('warning-fill'),
+            check: mc('check-fill'),
+            chevronDoubleLeft: mc('arrows-left-line'),
+            chevronDoubleRight: mc('arrows-right-line'),
+            chevronDown: mc('down-line'),
+            chevronLeft: mc('left-line'),
+            chevronRight: mc('right-line'),
+            chevronUp: mc('up-line'),
+            close: mc('close-line'),
+            copy: mc('copy-2-line'),
+            copyCheck: mc('copy-2-fill'),
+            dark: mc('moon-fill'),
+            drag: mc('dots-fill'),
+            ellipsis: mc('more-1-fill'),
+            error: mc('close-circle-fill'),
+            external: mc('arrow-right-up-line'),
+            eye: mc('eye-2-fill'),
+            eyeOff: mc('eye-close-fill'),
+            file: mc('file-fill'),
+            folder: mc('folder-fill'),
+            folderOpen: mc('folder-open-fill'),
+            hash: mc('hashtag-fill'),
+            info: mc('information-fill'),
+            light: mc('sun-fill'),
+            menu: mc('menu-fill'),
+            minus: mc('minimize-fill'),
+            panelClose: mc('layout-leftbar-close-fill'),
+            panelOpen: mc('layout-leftbar-open-fill'),
+            plus: mc('add-fill'),
+            reload: mc('refresh-2-fill'),
+            search: mc('search-line'),
+            stop: mc('square-fill'),
+            success: mc('check-circle-fill'),
+            system: mc('monitor-fill'),
+            tip: mc('bulb-2-fill'),
+            upload: mc('upload-fill'),
+            warning: mc('alert-fill'),
         },
-        accordion: {
-            slots: {
-                trigger: 'cursor-pointer',
-                item: 'md:py-2',
-            },
-        },
-        button: {
-            slots: {
-                base: 'cursor-pointer',
-            },
-            compoundVariants: [
-                {
-                    loading: true,
-                    leading: true,
-                    class: {
-                        leadingIcon: 'animate-none',
-                    },
-                },
-                {
-                    loading: true,
-                    leading: false,
-                    trailing: true,
-                    class: {
-                        trailingIcon: 'animate-none',
-                    },
-                },
-            ],
-        },
-        commandPalette: {
-            slots: {
-                item: 'cursor-pointer',
-            },
-            variants: {
-                loading: {
-                    true: {
-                        itemLeadingIcon: 'animate-none',
-                    },
-                },
-            },
-        },
-        contextMenu: {
-            variants: {
-                loading: {
-                    true: {
-                        itemLeadingIcon: 'animate-none',
-                    },
-                },
-            },
-        },
-        dropdownMenu: {
-            slots: {
-                item: 'cursor-pointer',
-            },
-        },
-        fileUpload: {
-            slots: {
-                base: 'cursor-pointer',
-            },
-        },
-        input: {
-            compoundVariants: [
-                {
-                    loading: true,
-                    leading: true,
-                    class: {
-                        leadingIcon: 'animate-none',
-                    },
-                },
-                {
-                    loading: true,
-                    leading: false,
-                    trailing: true,
-                    class: {
-                        trailingIcon: 'animate-none',
-                    },
-                },
-            ],
-        },
-        inputMenu: {
-            compoundVariants: [
-                {
-                    loading: true,
-                    leading: true,
-                    class: {
-                        leadingIcon: 'animate-none',
-                    },
-                },
-                {
-                    loading: true,
-                    leading: false,
-                    trailing: true,
-                    class: {
-                        trailingIcon: 'animate-none',
-                    },
-                },
-            ],
-        },
-        inputTags: {
-            compoundVariants: [
-                {
-                    loading: true,
-                    leading: true,
-                    class: {
-                        leadingIcon: 'animate-none',
-                    },
-                },
-                {
-                    loading: true,
-                    leading: false,
-                    trailing: true,
-                    class: {
-                        trailingIcon: 'animate-none',
-                    },
-                },
-            ],
-        },
+        accordion: { slots: { trigger: 'cursor-pointer', item: 'md:py-2' } },
+        button: { slots: { base: 'cursor-pointer' }, ...noLoadingAnim },
+        commandPalette: { slots: { item: 'cursor-pointer' }, ...itemNoAnim },
+        contextMenu: itemNoAnim,
+        dropdownMenu: { slots: { item: 'cursor-pointer' } },
+        fileUpload: { slots: { base: 'cursor-pointer' } },
+        input: noLoadingAnim,
+        inputMenu: noLoadingAnim,
+        inputTags: noLoadingAnim,
         navigationMenu: {
-            slots: {
-                link: 'cursor-pointer',
-            },
-            variants: {
-                disabled: {
-                    true: {
-                        link: 'cursor-text',
-                    },
-                },
-            },
+            slots: { link: 'cursor-pointer' },
+            variants: { disabled: { true: { link: 'cursor-text' } } },
         },
-        select: {
-            slots: {
-                base: 'cursor-pointer',
-            },
-            compoundVariants: [
-                {
-                    loading: true,
-                    leading: true,
-                    class: {
-                        leadingIcon: 'animate-none',
-                    },
-                },
-                {
-                    loading: true,
-                    leading: false,
-                    trailing: true,
-                    class: {
-                        trailingIcon: 'animate-none',
-                    },
-                },
-            ],
-        },
-        selectMenu: {
-            compoundVariants: [
-                {
-                    loading: true,
-                    leading: true,
-                    class: {
-                        leadingIcon: 'animate-none',
-                    },
-                },
-                {
-                    loading: true,
-                    leading: false,
-                    trailing: true,
-                    class: {
-                        trailingIcon: 'animate-none',
-                    },
-                },
-            ],
-        },
+        select: { slots: { base: 'cursor-pointer' }, ...noLoadingAnim },
+        selectMenu: noLoadingAnim,
         switch: {
-            slots: {
-                base: 'cursor-pointer',
-                label: 'cursor-pointer',
-            },
-            variants: {
-                loading: {
-                    true: {
-                        icon: 'animate-none',
-                    },
-                },
-            },
+            slots: { base: 'cursor-pointer', label: 'cursor-pointer' },
+            variants: { loading: { true: { icon: 'animate-none' } } },
         },
-        tabs: {
-            slots: {
-                trigger: 'cursor-pointer',
-            },
-        },
-        textarea: {
-            compoundVariants: [
-                {
-                    loading: true,
-                    leading: true,
-                    class: {
-                        leadingIcon: 'animate-none',
-                    },
-                },
-                {
-                    loading: true,
-                    leading: false,
-                    trailing: true,
-                    class: {
-                        trailingIcon: 'animate-none',
-                    },
-                },
-            ],
-        },
+        tabs: { slots: { trigger: 'cursor-pointer' } },
+        textarea: noLoadingAnim,
     },
 })

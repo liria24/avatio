@@ -8,6 +8,7 @@ import type { FixtureUser, TestRuntime } from './runtime'
 
 export const seedCatalogItem = async (runtime: TestRuntime, name = 'Fixture Catalog Item') => {
     const id = randomUUID()
+    const now = new Date()
     await runtime.db.insert(catalogItems).values({ id })
     await runtime.db.insert(itemSources).values({
         id: randomUUID(),
@@ -20,8 +21,8 @@ export const seedCatalogItem = async (runtime: TestRuntime, name = 'Fixture Cata
         mappedCategory: 'other',
         availability: 'available',
         syncState: 'fresh',
-        lastCheckedAt: new Date(),
-        lastSuccessfulSyncAt: new Date(),
+        lastCheckedAt: now,
+        lastSuccessfulSyncAt: now,
         nextCheckAt: new Date('2100-01-01'),
     })
     return { id, name }
@@ -51,13 +52,9 @@ export const draftContent = (name: string) => {
     const { points: _points, ...form } = createDefaultSetupComposeForm()
     return { ...form, name }
 }
+
 export const fixturePng = (width = 32, height = 32) => {
     const png = new PNG({ width, height })
-    for (let i = 0; i < png.data.length; i += 4) {
-        png.data[i] = 80
-        png.data[i + 1] = 120
-        png.data[i + 2] = 200
-        png.data[i + 3] = 255
-    }
+    for (let i = 0; i < png.data.length; i += 4) png.data.set([80, 120, 200, 255], i)
     return PNG.sync.write(png)
 }

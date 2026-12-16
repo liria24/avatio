@@ -8,30 +8,61 @@ import type {
     ProviderSnapshot,
 } from '@avatio/core/catalog'
 import { matchBoothCatalogUrl } from '@avatio/nuxt/runtime/catalog/references'
+import { z } from 'zod'
 
-import type { ProviderHttpClient, ResolvePublisherSource } from './http'
-import { isConfirmedWithdrawalStatus, withdrawalErrorKind } from './http'
+import { fetchProviderJson, type ProviderHttpClient, type ResolvePublisherSource } from './http'
 
-export interface BoothResponse {
-    id: string | number
-    url: string
-    name: string
-    description: string | null
-    price: string
-    wish_lists_count: number
-    is_adult: boolean
-    category: { id: number; name: string }
-    images: { original: string }[]
-    shop: {
-        subdomain: string
-        name: string
-        thumbnail_url: string
-        url: string
-        verified: boolean
+const isSafeHttpUrl = (value: string): boolean => {
+    try {
+        const parsed = new URL(value)
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+    } catch {
+        return false
     }
-    tags: { name: string; url: string }[]
-    variations: { status: string }[]
 }
+
+const safeHttpUrl = (value: string | null | undefined): string | null =>
+    value && isSafeHttpUrl(value) ? value : null
+
+export const boothResponseSchema = z.object({
+    id: z.union([z.string().regex(/^\d+$/), z.number().int().positive()]),
+    url: z.string().optional().default(''),
+    name: z.string().min(1).max(300),
+    description: z.string().nullable().optional().default(null),
+    price: z.string().max(100).optional().default(''),
+    wish_lists_count: z.coerce.number().int().min(0).optional().default(0),
+    is_adult: z.boolean().optional().default(false),
+    category: z.object({ id: z.coerce.number().int(), name: z.string().max(200) }),
+    images: z
+        .array(z.object({ original: z.string() }))
+        .max(50)
+        .nullish()
+        .transform((v) => v ?? []),
+    shop: z.object({
+        subdomain: z.string().min(1).max(100),
+        name: z.string().min(1).max(200),
+        thumbnail_url: z.string().nullable().optional().default(''),
+        url: z.string().nullable().optional().default(''),
+        verified: z.boolean().optional().default(false),
+    }),
+    tags: z
+        .array(
+            z.object({
+                name: z.string().max(100),
+                url: z.string().max(500).optional().default(''),
+            }),
+        )
+        .max(100)
+        .nullish()
+        .transform((v) => v ?? []),
+    variations: z
+        .array(z.object({ status: z.string().max(100) }))
+        .max(200)
+        .nullish()
+        .transform((v) => v ?? []),
+})
+
+export type BoothResponse = z.infer<typeof boothResponseSchema>
 
 export interface BoothProviderOptions {
     proxyBaseUrl?: string
@@ -68,34 +99,26 @@ export class BoothCatalogProvider implements CatalogProvider {
         if (reference.providerKey !== this.key)
             return { status: 'transient_error', errorKind: 'provider-reference-mismatch' }
 
-        let response
-        try {
-            response = await this.options.http.get<BoothResponse>(
-                getBoothItemUrl(reference.externalId, this.options.proxyBaseUrl),
-            )
-        } catch {
-            return { status: 'transient_error', errorKind: 'provider-network-error' }
-        }
-
-        if (isConfirmedWithdrawalStatus(response.status))
-            return { status: 'withdrawn', errorKind: withdrawalErrorKind(response.status) }
-        if (!response.ok)
-            return {
-                status: 'transient_error',
-                errorKind: `provider-http-${response.status}`,
-            }
-
-        const item = response.data
-        if (!item)
+        const fetched = await fetchProviderJson<unknown>(
+            this.options.http,
+            getBoothItemUrl(reference.externalId, this.options.proxyBaseUrl),
+        )
+        if (!fetched.ok) return fetched.failure
+        const parsed = boothResponseSchema.safeParse(fetched.data)
+        if (!parsed.success)
             return { status: 'transient_error', errorKind: 'provider-invalid-success-response' }
+        const item = parsed.data
+        const normalizedId = String(Number(item.id))
 
         const rawCategoryKey = String(item.category.id)
+        const subdomain = item.shop.subdomain.toLowerCase()
+        const shopUrl = safeHttpUrl(item.shop.url) ?? `https://${subdomain}.booth.pm/`
         const publisherSourceId = await this.options.resolvePublisherSource({
             providerKey: this.key,
-            externalId: item.shop.subdomain,
-            canonicalUrl: item.shop.url || `https://${item.shop.subdomain}.booth.pm/`,
+            externalId: subdomain,
+            canonicalUrl: shopUrl,
             name: item.shop.name,
-            image: item.shop.thumbnail_url || null,
+            image: safeHttpUrl(item.shop.thumbnail_url),
             providerVerified: Boolean(item.shop.verified),
             metadata: {},
         })
@@ -105,11 +128,11 @@ export class BoothCatalogProvider implements CatalogProvider {
             snapshot: {
                 reference: {
                     providerKey: this.key,
-                    externalId: String(item.id),
-                    canonicalUrl: `https://booth.pm/items/${item.id}`,
+                    externalId: normalizedId,
+                    canonicalUrl: `https://booth.pm/items/${normalizedId}`,
                 },
                 name: item.name,
-                image: item.images[0]?.original ?? null,
+                image: safeHttpUrl(item.images[0]?.original),
                 price: item.variations.some(({ status }) => status === 'free_download')
                     ? 'FREE'
                     : item.price,
@@ -120,7 +143,10 @@ export class BoothCatalogProvider implements CatalogProvider {
                     rawLabel: item.category.name,
                     mappedCategory: this.options.categoryMap[rawCategoryKey] ?? null,
                 },
-                metadata: { description: item.description, tags: item.tags },
+                metadata: {
+                    description: item.description ? item.description.slice(0, 10_000) : null,
+                    tags: item.tags,
+                },
                 publisherSourceId,
             },
         }

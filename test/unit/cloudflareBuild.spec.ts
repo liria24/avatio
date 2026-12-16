@@ -27,9 +27,11 @@ describe('Cloudflare build environment & wrangler patching', () => {
         (stage) => {
             const child = createCloudflareBuildEnvironment(stage, baseEnv(), privateHome)
             const config = getCloudflareConfig(stage)
-            expect(child.CLOUDFLARE_API_TOKEN).toBeUndefined()
-            expect(child.GITHUB_TOKEN).toBeUndefined()
-            expect(child.HOME).toBe(privateHome)
+            expect([child.CLOUDFLARE_API_TOKEN, child.GITHUB_TOKEN, child.HOME]).toEqual([
+                undefined,
+                undefined,
+                privateHome,
+            ])
             expect(child).toMatchObject({
                 STAGE: stage,
                 PUBLIC_SITE_URL: config.vars.PUBLIC_SITE_URL,
@@ -100,7 +102,6 @@ describe('Cloudflare build environment & wrangler patching', () => {
             expect(generated.d1_databases[0].migrations_dir).toBe('../../drizzle')
             expect(spawnedHome && existsSync(spawnedHome)).toBe(false)
 
-            // Non-delivery local builds permit an existing .env file (Nuxt ignores it via --dotenv).
             writeFileSync(join(root, '.env'), 'STAGE=production\n')
             const { AVATIO_SOURCE_SHA: localSha, ...localEnv } = baseEnv()
             expect(localSha).toBe(sourceSha)
@@ -130,7 +131,6 @@ describe('Cloudflare build environment & wrangler patching', () => {
             expect(() => buildCloudflare('development', root, baseEnv())).toThrow(
                 'clean selected source checkout',
             )
-
             writeFileSync(join(root, '.env'), 'STAGE=production\n')
             expect(() => buildCloudflare('development', root, baseEnv())).toThrow(
                 'dotenv overrides',

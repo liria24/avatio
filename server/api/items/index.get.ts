@@ -6,22 +6,22 @@ const query = z.object({
     sort: z.enum(['asc', 'desc']).optional().default('desc'),
     category: z
         .union([itemCategorySchema, itemCategorySchema.array()])
-        .transform((val) => (Array.isArray(val) ? val : [val]))
+        .transform((v) => [...new Set(Array.isArray(v) ? v : [v])])
+        .refine((v) => v.length <= 20, 'Too many categories.')
         .optional(),
-    page: z.coerce.number().min(1).optional().default(1),
-    limit: z.coerce.number().min(1).max(API_LIMIT_MAX).optional().default(ITEMS_API_DEFAULT_LIMIT),
+    page: z.coerce.number().int().min(1).max(1000).optional().default(1),
+    limit: z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(API_LIMIT_MAX)
+        .optional()
+        .default(ITEMS_API_DEFAULT_LIMIT),
 })
 
 export default promiseEventHandler<PaginationResponse<CatalogItemView[]>>(async ({ event, db }) => {
-    const { q, orderBy, sort, category, page, limit } = await validateQuery(query)
-
     const result = await queryCatalogItems(db, {
-        q,
-        orderBy,
-        sort,
-        category,
-        page,
-        limit,
+        ...(await validateQuery(query)),
         availability: ['available'],
     })
     applyPublicEdgeCache(event, [EDGE_CACHE_TAGS.items])

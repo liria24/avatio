@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { effectScope, ref, type EffectScope } from 'vue'
 
 import { useCatalogItemSearch } from '../../../app/composables/catalogItemSearch'
@@ -36,9 +36,15 @@ describe('catalog search session', () => {
         vi.restoreAllMocks()
     })
 
-    it('invalidates old results immediately, ignores reversed responses, and pauses for IME', async () => {
+    it('invalidates old results immediately, ignores reversed responses, pauses for IME, and retries failed pages', async () => {
         const old = Promise.withResolvers<ReturnType<typeof response>>()
-        fetch.mockReturnValueOnce(old.promise).mockResolvedValue(response('new'))
+        fetch
+            .mockReturnValueOnce(old.promise)
+            .mockResolvedValueOnce(response('new'))
+            .mockResolvedValueOnce(response('ime'))
+            .mockResolvedValueOnce(response('first', 1, true))
+            .mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValueOnce(response('second', 2))
         const search = scope.run(() => useCatalogItemSearch(vi.fn()))!
         search.activate()
         search.searchTerm.value = 'old'
@@ -57,36 +63,31 @@ describe('catalog search session', () => {
         search.queueSearch()
         await vi.advanceTimersByTimeAsync(300)
         expect(fetch).toHaveBeenCalledTimes(3)
-    })
 
-    it('retries the failed page without replacing earlier results or mixing queries', async () => {
-        fetch
-            .mockResolvedValueOnce(response('first', 1, true))
-            .mockRejectedValueOnce(new Error('offline'))
-            .mockResolvedValueOnce(response('second', 2))
-        const search = scope.run(() => useCatalogItemSearch(vi.fn()))!
-        search.activate()
+        const paged = scope.run(() => useCatalogItemSearch(vi.fn()))!
+        paged.activate()
         await vi.advanceTimersByTimeAsync(300)
-        await search.fetchResults(2)
-        expect(search.failedPage.value).toBe(2)
-        expect(search.results.value.map(({ id }) => id)).toEqual(['first'])
-        await search.fetchResults(search.failedPage.value)
-        expect(search.results.value.map(({ id }) => id)).toEqual(['first', 'second'])
-        search.searchTerm.value = 'another'
-        expect(search.pagination.value).toBeUndefined()
-        expect(search.failedPage.value).toBeUndefined()
+        await paged.fetchResults(2)
+        expect([paged.failedPage.value, paged.results.value.map(({ id }) => id)]).toEqual([
+            2,
+            ['first'],
+        ])
+        await paged.fetchResults(paged.failedPage.value)
+        expect(paged.results.value.map(({ id }) => id)).toEqual(['first', 'second'])
+        paged.searchTerm.value = 'another'
+        expect([paged.pagination.value, paged.failedPage.value]).toEqual([undefined, undefined])
     })
 
     it('resolves only on request with four workers, retries failures, deduplicates, and fences reset responses', async () => {
-        const calls: ReturnType<typeof Promise.withResolvers<CatalogItemView>>[] = []
+        const calls: PromiseWithResolvers<CatalogItemView>[] = []
         fetch.mockImplementation(() => {
-            const request = Promise.withResolvers<CatalogItemView>()
-            calls.push(request)
-            return request.promise
+            const req = Promise.withResolvers<CatalogItemView>()
+            calls.push(req)
+            return req.promise
         })
         const selected = ref<string[]>([])
-        const select = vi.fn((result: CatalogItemView) => {
-            selected.value.push(result.id)
+        const select = vi.fn((r: CatalogItemView) => {
+            selected.value.push(r.id)
         })
         const search = scope.run(() => useCatalogItemSearch(select, { selectedIds: selected }))!
         search.searchTerm.value = Array.from(
@@ -114,7 +115,6 @@ describe('catalog search session', () => {
         search.reset()
         for (const call of calls) call.resolve(item('late'))
         await vi.advanceTimersByTimeAsync(0)
-        expect(search.jobs.value).toEqual([])
-        expect(select).toHaveBeenCalledTimes(2)
+        expect([search.jobs.value, select.mock.calls.length]).toEqual([[], 2])
     })
 })

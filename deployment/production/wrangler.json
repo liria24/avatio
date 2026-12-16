@@ -5,11 +5,24 @@
     "account_id": "422bd946004c77eb0d569ec489b40196",
     "compatibility_date": "2026-05-26",
     "compatibility_flags": ["no_handle_cross_request_promise_resolution", "nodejs_compat"],
-    "workers_dev": true,
+    "workers_dev": false,
     "preview_urls": false,
     "assets": {
         "binding": "ASSETS",
-        "run_worker_first": true,
+        "run_worker_first": [
+            "/*",
+            "!/_nuxt/*",
+            "!/_fonts/*",
+            "!/favicon.ico",
+            "!/favicon.svg",
+            "!/ogp_2.png",
+            "!/pwa-*.png",
+            "!/maskable-icon-*.png",
+            "!/icon_outlined.png",
+            "!/sw.js",
+            "!/manifest.webmanifest",
+            "!/workbox-*"
+        ],
         "directory": "../../.output/public"
     },
     "routes": [
@@ -128,7 +141,8 @@
                 "queue": "item-revalidation",
                 "max_batch_size": 10,
                 "max_batch_timeout": 5,
-                "max_retries": 3
+                "max_retries": 3,
+                "dead_letter_queue": "item-revalidation-dlq"
             }
         ]
     },
@@ -142,7 +156,6 @@
         "required": [
             "NUXT_BETTER_AUTH_SECRET",
             "TWITTER_CLIENT_SECRET",
-            "OG_IMAGE_SECRET",
             "BOOTH_PROXY_URL",
             "LIRIA_DISCORD_ENDPOINT",
             "LIRIA_DISCORD_ACCESS_TOKEN"

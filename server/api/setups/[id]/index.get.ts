@@ -21,6 +21,5 @@ export default promiseEventHandler<Setup>(async ({ event, db }) => {
         getSetupCacheTag(id),
         ...result.catalogItemIds.map(getCatalogItemCacheTag),
     ])
-
     return result.setup
 })

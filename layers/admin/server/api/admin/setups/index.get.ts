@@ -6,14 +6,13 @@ const query = z.object({
     orderBy: z.enum(['createdAt', 'name']).optional().default('createdAt'),
     sort: z.enum(['asc', 'desc']).optional().default('desc'),
     username: z.string().optional(),
-    limit: z.coerce.number().min(1).max(API_LIMIT_MAX).optional(),
+    limit: z.coerce.number().min(1).max(API_LIMIT_MAX).optional().default(API_LIMIT_MAX),
     private: z.stringbool().optional(),
     hidden: z.stringbool().optional(),
     banned: z.stringbool().optional(),
 })
 
-export default promiseEventHandler(async ({ db, event }) => {
-    await requireAdminSession(event)
+export default adminEventHandler(async ({ db }) => {
     const {
         q,
         orderBy,
@@ -24,7 +23,6 @@ export default promiseEventHandler(async ({ db, event }) => {
         banned,
         private: isPrivate,
     } = await validateQuery(query)
-
     const result = await db.query.setups.findMany({
         limit,
         where: {
@@ -40,9 +38,7 @@ export default promiseEventHandler(async ({ db, event }) => {
             public: isPrivate !== undefined ? { eq: !isPrivate } : EmptyFilter,
             hidAt: hidden ? { isNotNull: true } : hidden === false ? { isNull: true } : EmptyFilter,
         },
-        orderBy: {
-            [orderBy]: sort,
-        },
+        orderBy: { [orderBy]: sort },
         columns: {
             id: true,
             public: true,
@@ -52,29 +48,18 @@ export default promiseEventHandler(async ({ db, event }) => {
             hidAt: true,
         },
         with: {
-            user: {
-                columns: {
-                    username: true,
-                    name: true,
-                    image: true,
-                },
-            },
+            user: { columns: { username: true, name: true, image: true } },
             images: {
                 orderBy: { position: 'asc' },
-                columns: {
-                    id: true,
-                    stableId: true,
-                    position: true,
-                    objectKey: true,
-                },
+                columns: { id: true, stableId: true, position: true, objectKey: true },
             },
         },
     })
-
-    return await Promise.all(
-        result.map(async (setup) => ({
-            ...setup,
-            images: await withSetupImageUrls(setup.images),
+    const storage = result.some((s) => s.images.length) ? useServerFiles() : undefined
+    return Promise.all(
+        result.map(async (s) => ({
+            ...s,
+            images: s.images.length ? await withSetupImageUrls(s.images, storage) : [],
         })),
     )
 })

@@ -1,49 +1,41 @@
-const _useNotifications = () => {
-    const { loggedIn } = useUserSession()
-    const localePath = useLocalePath()
+import { isCurrentNotification } from 'better-notif/client'
 
-    const { data, status, refresh } = useFetch('/api/notifications', {
-        key: 'notifications',
-        dedupe: 'defer',
-        immediate: loggedIn.value,
-        default: () => ({ data: [], unread: 0 }),
-        getCachedData: (key, n, ctx) =>
-            ctx.cause !== 'refresh:manual' ? n.payload.data[key] : n.static.data[key],
+import type { Notification } from '#imports'
+
+export const useNotifications = () => {
+    useUserSession()
+    const client = useAuthClient()
+    const listState = client?.useNotifications() ?? null
+    const countState = client?.useUnreadNotificationCount() ?? null
+
+    const all = computed<Notification[]>(
+        () => listState?.value.data?.notifications.filter(isCurrentNotification) ?? [],
+    )
+    const status = computed<'pending' | 'success' | 'error'>(() => {
+        if (listState?.value.error) return 'error'
+        if (listState?.value.isPending && !listState.value.data) return 'pending'
+        return 'success'
     })
-
-    const all = computed(() => data.value.data)
-    const unread = computed(() => all.value.filter((n) => !n.readAt))
-    const unreadCount = computed(() => data.value.unread)
 
     const setRead = async (id: string, read: boolean) => {
         try {
-            await $fetch(`/api/notifications/${read ? 'read' : 'unread'}`, {
-                method: 'POST',
-                body: { id },
-            })
-            await refresh()
+            await callAuth(
+                client,
+                (c) => c.notification.setRead({ id, read }),
+                'Failed to update notification.',
+            )
         } catch (error) {
             console.error(`Error marking notification as ${read ? 'read' : 'unread'}:`, error)
             throw error
         }
     }
-    const markAsRead = (id: string) => setRead(id, true)
-    const markAsUnread = (id: string) => setRead(id, false)
-
-    const open = (id: string, actionUrl: string | null) => {
-        void markAsRead(id)
-        if (actionUrl) void navigateTo(localePath({ path: actionUrl }))
-    }
 
     return {
         all,
-        unread,
-        unreadCount,
+        unread: computed(() => all.value.filter((n) => !n.readAt)),
+        unreadCount: computed(() => countState?.value.data?.count ?? 0),
         status,
-        markAsRead,
-        markAsUnread,
-        open,
+        markAsRead: (id: string) => setRead(id, true),
+        markAsUnread: (id: string) => setRead(id, false),
     }
 }
-
-export const useNotifications = createSharedComposable(_useNotifications)

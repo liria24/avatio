@@ -5,15 +5,15 @@
     },
     "include": [
         "../.nuxt/types/nitro-nuxt.d.ts",
-        "../.nuxt/types/nitro.d.ts",
+        "../.nuxt/types/server-imports.d.ts",
+        "../.nuxt/types/shared-imports.d.ts",
         "../.nuxt/nuxt-files-sdk/storage-registry.d.ts",
         "./helpers/**/*.ts",
         "./http/**/*.ts",
         "./cloudflare/**/*.ts",
         "./integration/**/*.ts",
         "./setup.ts",
-        "./unitSetup.ts",
         "./unit/**/*.ts"
     ],
-    "exclude": ["./nuxt/**/*.ts", "./unit/app/**/*.ts"]
+    "exclude": ["./nuxt/**/*.ts", "./unit/app/**/*.ts", "./unitSetup.ts"]
 }

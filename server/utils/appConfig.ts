@@ -1,6 +1,6 @@
 import type { AppConfig } from '@avatio/core/contracts'
-import type { H3Event } from '@nuxt/nitro-server/h3'
 import { asc } from 'drizzle-orm'
+import type { H3Event } from 'nitro/h3'
 import { providerAdmissionOptions, providerAdmissionRules } from '~~/database/schema'
 
 export const getMaintenanceFlag = (event?: H3Event) =>
@@ -24,45 +24,38 @@ export const readAppConfig = async (db: AppDatabase, event: H3Event): Promise<Ap
         getMaintenanceFlag(event),
     ])
     const decisions = new Map(
-        rules.map((rule) => [
-            admissionKey(rule.providerKey, rule.facetKey, rule.valueKey),
-            rule.decision,
-        ]),
+        rules.map((r) => [admissionKey(r.providerKey, r.facetKey, r.valueKey), r.decision]),
     )
     return {
-        providerAdmissions: registry.values().flatMap((provider) => {
-            const admission = provider.admission
-            if (!admission) return []
-            return [
-                {
-                    providerKey: provider.key,
-                    match: admission.match,
-                    facets: admission.facets.map((facet) => ({
-                        ...facet,
-                        options: options
-                            .filter(
-                                (option) =>
-                                    option.providerKey === provider.key &&
-                                    option.facetKey === facet.key,
-                            )
-                            .map((option) => ({
-                                valueKey: option.valueKey,
-                                label: option.label,
-                                decision:
-                                    decisions.get(
-                                        admissionKey(
-                                            option.providerKey,
-                                            option.facetKey,
-                                            option.valueKey,
-                                        ),
-                                    ) ?? null,
-                                firstSeenAt: option.firstSeenAt.toISOString(),
-                                lastSeenAt: option.lastSeenAt.toISOString(),
-                            })),
-                    })),
-                },
-            ]
-        }),
+        providerAdmissions: registry.values().flatMap((provider) =>
+            provider.admission
+                ? [
+                      {
+                          providerKey: provider.key,
+                          match: provider.admission.match,
+                          facets: provider.admission.facets.map((facet) => ({
+                              ...facet,
+                              options: options
+                                  .filter(
+                                      (o) =>
+                                          o.providerKey === provider.key &&
+                                          o.facetKey === facet.key,
+                                  )
+                                  .map((o) => ({
+                                      valueKey: o.valueKey,
+                                      label: o.label,
+                                      decision:
+                                          decisions.get(
+                                              admissionKey(o.providerKey, o.facetKey, o.valueKey),
+                                          ) ?? null,
+                                      firstSeenAt: o.firstSeenAt.toISOString(),
+                                      lastSeenAt: o.lastSeenAt.toISOString(),
+                                  })),
+                          })),
+                      },
+                  ]
+                : [],
+        ),
         isMaintenance,
     }
 }

@@ -1,5 +1,5 @@
 import type { EmailDestinations, EmailReplyMessageBuilder } from '@cloudflare/workers-types'
-import { createError } from '@nuxt/nitro-server/h3'
+import { createError } from 'nitro/h3'
 
 export type SendEmailInput = Omit<EmailReplyMessageBuilder, 'from'> & {
     from?: EmailReplyMessageBuilder['from']
@@ -11,28 +11,17 @@ export type SendEmailInput = Omit<EmailReplyMessageBuilder, 'from'> & {
 export const getEmailFromAddress = () =>
     import.meta.dev ? 'avatio@localhost' : getRuntimeStageConfig().emailFrom
 
-const getEmailBinding = () => {
-    const binding = getRuntimeEnv().EMAIL
-    if (!binding || typeof binding.send !== 'function')
-        throw new Error('Cloudflare Email binding EMAIL is unavailable in this environment.')
-    return binding
-}
-
 export const sendEmail = async (input: SendEmailInput) => {
     const config = getRuntimeStageConfig()
-    const allowedRecipients = config.emailAllowedRecipients
-    if (!import.meta.dev && allowedRecipients) {
-        const recipients = [input.to, input.cc, input.bcc].flatMap((value) =>
-            value === undefined ? [] : Array.isArray(value) ? value : [value],
+    const allowed = config.emailAllowedRecipients
+    if (!import.meta.dev && allowed) {
+        const recipients = [input.to, input.cc, input.bcc].flatMap((v) =>
+            v === undefined ? [] : Array.isArray(v) ? v : [v],
         )
         if (
             recipients.some(
-                (address) =>
-                    !allowedRecipients.includes(
-                        (typeof address === 'string' ? address : address.email)
-                            .trim()
-                            .toLowerCase(),
-                    ),
+                (a) =>
+                    !allowed.includes((typeof a === 'string' ? a : a.email).trim().toLowerCase()),
             )
         )
             throw createError({
@@ -45,9 +34,9 @@ export const sendEmail = async (input: SendEmailInput) => {
         from: input.from ?? getEmailFromAddress(),
         subject: import.meta.dev ? input.subject : `${config.emailSubjectPrefix}${input.subject}`,
     }
-    if (import.meta.dev) {
-        const { saveLocalEmail } = await import('./local')
-        return saveLocalEmail(message)
-    }
-    return getEmailBinding().send(message)
+    if (import.meta.dev) return (await import('./local')).saveLocalEmail(message)
+    const binding = getRuntimeEnv().EMAIL
+    if (!binding || typeof binding.send !== 'function')
+        throw new Error('Cloudflare Email binding EMAIL is unavailable in this environment.')
+    return binding.send(message)
 }

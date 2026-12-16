@@ -1,28 +1,22 @@
 <script lang="ts" setup>
-interface Props {
-    badges?: { badge: UserBadge; createdAt?: string }[]
-    size?: 'xs' | 'sm' | 'md' | 'lg'
-}
-const props = withDefaults(defineProps<Props>(), {
-    badges: () => [],
-    size: 'md',
-})
-
-const getBaseSize = () => {
-    if (props.size === 'xs') return 14
-    if (props.size === 'sm') return 16
-    if (props.size === 'lg') return 26
-    return 20
-}
-
-const getIconSize = (multiplier: number) => Math.round(getBaseSize() * multiplier)
-
+const props = withDefaults(
+    defineProps<{
+        badges?: { badge: UserBadge; createdAt?: string }[]
+        size?: 'xs' | 'sm' | 'md' | 'lg'
+    }>(),
+    {
+        badges: () => [],
+        size: 'md',
+    },
+)
+const BASE_SIZES = { xs: 14, sm: 16, md: 20, lg: 26 } as const
 const { badgeDefinitions } = useBadges()
 const badgeEntries = computed(
     () =>
-        Object.entries(badgeDefinitions.value) as Array<
-            [UserBadge, (typeof badgeDefinitions.value)[UserBadge]]
-        >,
+        Object.entries(badgeDefinitions.value) as [
+            UserBadge,
+            (typeof badgeDefinitions.value)[UserBadge],
+        ][],
 )
 </script>
 
@@ -34,7 +28,7 @@ const badgeEntries = computed(
                 :text="def.label"
                 :delay-duration="50"
             >
-                <Icon :name="def.icon" :size="getIconSize(def.iconScale)" />
+                <Icon :name="def.icon" :size="Math.round(BASE_SIZES[props.size] * def.iconScale)" />
             </UTooltip>
         </template>
     </div>

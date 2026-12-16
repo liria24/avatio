@@ -1,14 +1,11 @@
 import { createDefaultSetupComposeForm, type SetupComposeForm } from '@avatio/core/setups'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { computed, nextTick, readonly, ref, shallowRef } from 'vue'
 
 import type { DeviceSession } from '../../../app/composables/deviceSessions'
 import { useSetupCompose } from '../../../app/composables/setupCompose'
 
-const target = {
-    session: { token: 'target-token' },
-    user: { id: 'target-user' },
-} as DeviceSession
+const target = { session: { token: 'target-token' }, user: { id: 'target-user' } } as DeviceSession
 const imageUrl = 'https://files.example.com/setup/source-user/image.png'
 const imageMetadata = {
     [imageUrl]: {
@@ -18,6 +15,14 @@ const imageMetadata = {
         height: 480,
     },
 }
+const itemEntry = (id: string, itemId: string, category: 'avatar' | 'accessory' = 'avatar') => ({
+    id,
+    itemId,
+    category,
+    note: '',
+    unsupported: false,
+    shapekeys: [],
+})
 
 describe('setup compose account switching', () => {
     const state = ref({ id: '00000000-0000-4000-8000-000000000001', revision: 1, status: 'saved' })
@@ -32,30 +37,32 @@ describe('setup compose account switching', () => {
     const regularFetch = vi.fn()
     const reload = vi.fn()
     const toast = vi.fn()
+    const mocks = [
+        schedule,
+        flush,
+        load,
+        switchSession,
+        deleteRecovery,
+        switchAccount,
+        request,
+        regularFetch,
+        reload,
+        toast,
+    ]
     let emitFormChange: (next: SetupComposeForm) => void = () => undefined
     let itemEntities: { value: Record<string, { name: string }> } | undefined
 
     beforeEach(() => {
-        state.value = {
-            id: '00000000-0000-4000-8000-000000000001',
-            revision: 1,
-            status: 'saved',
-        }
+        state.value = { id: '00000000-0000-4000-8000-000000000001', revision: 1, status: 'saved' }
         values.value = createDefaultSetupComposeForm()
-        schedule.mockReset()
-        flush.mockReset()
-        load.mockReset()
-        switchSession.mockReset()
-        deleteRecovery.mockReset().mockResolvedValue(undefined)
-        switchAccount.mockReset().mockResolvedValue(undefined)
-        request.mockReset().mockResolvedValue({ id: state.value.id, revision: 2 })
-        regularFetch.mockReset()
-        reload.mockReset()
-        toast.mockReset()
+        for (const fn of mocks) fn.mockReset()
+        deleteRecovery.mockResolvedValue(undefined)
+        switchAccount.mockResolvedValue(undefined)
+        request.mockResolvedValue({ id: state.value.id, revision: 2 })
         itemEntities = undefined
 
         const noOp = vi.fn()
-        Object.entries({
+        for (const [k, v] of Object.entries({
             ref,
             shallowRef,
             computed,
@@ -66,7 +73,7 @@ describe('setup compose account switching', () => {
             useRoute: () => ({ query: {} }),
             useRouter: () => ({ replace: noOp }),
             useToast: () => ({ add: toast }),
-            useI18n: () => ({ t: (key: string) => key }),
+            useI18n: () => ({ t: (k: string) => k }),
             useUserSession: () => ({ user: ref({ id: 'source-user' }) }),
             useDeviceSessions: () => ({ switchAccount }),
             useRequestFetch: () => request,
@@ -80,21 +87,19 @@ describe('setup compose account switching', () => {
                 deleteRecovery,
                 requireOwner: () => 'source-user',
             }),
-            useSetupComposeForm: (onChange: (next: SetupComposeForm) => void) => {
-                emitFormChange = onChange
-                return {
+            useSetupComposeForm: (onChange: (next: SetupComposeForm) => void) => (
+                (emitFormChange = onChange),
+                {
                     values,
                     form: {
                         setFieldValue: noOp,
-                        reset: (next: ReturnType<typeof createDefaultSetupComposeForm>) => {
-                            values.value = next
-                        },
+                        reset: (n: SetupComposeForm) => (values.value = n),
                     },
                 }
-            },
-            useSetupComposeEntries: (...args: unknown[]) => {
-                itemEntities = args[2] as typeof itemEntities
-                return {
+            ),
+            useSetupComposeEntries: (...args: unknown[]) => (
+                (itemEntities = args[2] as typeof itemEntities),
+                {
                     entries: ref([]),
                     totalItemsCount: computed(() => 0),
                     addItem: noOp,
@@ -105,7 +110,7 @@ describe('setup compose account switching', () => {
                     removeShapekey: noOp,
                     reorderCategory: noOp,
                 }
-            },
+            ),
             useSetupComposeImages: () => ({
                 getImageId: noOp,
                 getSelectedImageMetadata: () => imageMetadata,
@@ -123,12 +128,16 @@ describe('setup compose account switching', () => {
             reloadNuxtApp: reload,
             $fetch: regularFetch,
             setupsInsertSchema: { safeParse: () => ({ success: true }) },
-        }).forEach(([key, value]) => vi.stubGlobal(key, value))
+        }))
+            vi.stubGlobal(k, v)
     })
-
     afterEach(() => vi.unstubAllGlobals())
 
-    it('hydrates draft item titles with the request-scoped fetcher', async () => {
+    it('skips empty draft transfer and hydrates draft item titles with the request-scoped fetcher', async () => {
+        await useSetupCompose().switchPostingAccount(target)
+        expect(switchAccount).toHaveBeenCalledOnce()
+        for (const fn of [schedule, flush, request, reload]) expect(fn).not.toHaveBeenCalled()
+
         load.mockResolvedValue({
             id: state.value.id,
             revision: 1,
@@ -136,29 +145,17 @@ describe('setup compose account switching', () => {
             content: {
                 ...createDefaultSetupComposeForm(),
                 name: 'Draft',
-                items: [
-                    {
-                        id: 'entry-1',
-                        itemId: 'item-1',
-                        category: 'avatar',
-                        note: '',
-                        unsupported: false,
-                        shapekeys: [],
-                    },
-                ],
+                items: [itemEntry('entry-1', 'item-1')],
             },
         })
-        request.mockResolvedValue({
+        request.mockResolvedValueOnce({
             id: 'item-1',
             category: 'avatar',
             primarySource: null,
             name: 'Resolved title',
             image: null,
         })
-        const compose = useSetupCompose()
-
-        await compose.initialize({ draftId: state.value.id })
-
+        await useSetupCompose().initialize({ draftId: state.value.id })
         expect(request).toHaveBeenCalledWith('/api/items/resolve', {
             method: 'POST',
             body: { reference: 'item-1' },
@@ -167,53 +164,24 @@ describe('setup compose account switching', () => {
         expect(itemEntities?.value['item-1']?.name).toBe('Resolved title')
     })
 
-    it('uses the shared account switch without creating or moving an empty draft', async () => {
-        const compose = useSetupCompose()
-
-        await compose.switchPostingAccount(target)
-
-        expect(switchAccount).toHaveBeenCalledOnce()
-        expect(schedule).not.toHaveBeenCalled()
-        expect(flush).not.toHaveBeenCalled()
-        expect(request).not.toHaveBeenCalled()
-        expect(reload).not.toHaveBeenCalled()
-    })
-
-    it('flushes once, blocks a second switch, transfers, clears recovery, and reloads', async () => {
+    it('flushes once, blocks concurrent switch, transfers/reloads on success, and retains state on flush error', async () => {
         values.value.name = 'Draft'
         values.value.images = [imageUrl]
         values.value.items = [
-            {
-                id: 'entry-1',
-                itemId: 'item-1',
-                category: 'avatar',
-                note: '',
-                unsupported: false,
-                shapekeys: [],
-            },
-            {
-                id: 'entry-2',
-                itemId: 'item-2',
-                category: 'accessory',
-                note: '',
-                unsupported: false,
-                shapekeys: [],
-            },
+            itemEntry('entry-1', 'item-1', 'avatar'),
+            itemEntry('entry-2', 'item-2', 'accessory'),
         ]
         state.value.status = 'unsaved'
         const pending = Promise.withResolvers<void>()
-        flush.mockImplementation(async () => {
+        flush.mockImplementationOnce(async () => {
             await pending.promise
             state.value.status = 'saved'
         })
         const compose = useSetupCompose()
-
-        const first = compose.switchPostingAccount(target)
-        const second = compose.switchPostingAccount(target)
+        const calls = [compose.switchPostingAccount(target), compose.switchPostingAccount(target)]
         emitFormChange({ ...createDefaultSetupComposeForm(), name: 'Late stale snapshot' })
         pending.resolve()
-        await Promise.all([first, second])
-
+        await Promise.all(calls)
         expect(schedule).toHaveBeenCalledOnce()
         expect(schedule).toHaveBeenCalledWith({ ...values.value, imageMetadata }, null)
         expect(flush).toHaveBeenCalledOnce()
@@ -223,24 +191,22 @@ describe('setup compose account switching', () => {
         })
         expect(deleteRecovery).toHaveBeenCalledWith(state.value.id)
         expect(reload).toHaveBeenCalledOnce()
-    })
 
-    it('keeps the form and account when flushing does not produce a saved draft', async () => {
-        values.value.name = 'Unsaved draft'
+        request.mockClear()
+        reload.mockClear()
+        values.value = { ...createDefaultSetupComposeForm(), name: 'Unsaved draft' }
         state.value.status = 'unsaved'
-        flush.mockImplementation(async () => {
-            state.value.status = 'error'
-        })
-        const compose = useSetupCompose()
-
-        await compose.switchPostingAccount(target)
-
-        expect(values.value.name).toBe('Unsaved draft')
+        flush.mockImplementationOnce(async () => (state.value.status = 'error'))
+        const failing = useSetupCompose()
+        await failing.switchPostingAccount(target)
+        expect([values.value.name, failing.switchingAccount.value]).toEqual([
+            'Unsaved draft',
+            false,
+        ])
         expect(request).not.toHaveBeenCalled()
         expect(reload).not.toHaveBeenCalled()
         expect(toast).toHaveBeenCalledWith(
             expect.objectContaining({ title: 'setup.compose.switchAccountFailed' }),
         )
-        expect(compose.switchingAccount.value).toBe(false)
     })
 })

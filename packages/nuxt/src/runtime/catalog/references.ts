@@ -9,8 +9,11 @@ export const matchBoothCatalogUrl: CatalogReferenceMatcher = (url) => {
     if (!isBoothHostname(url.hostname.toLowerCase())) return null
 
     const match = url.pathname.match(/^\/(?:[a-z]{2}\/)?items?\/(\d+)(?:\/)?$/i)
-    const externalId = match?.[1]
-    if (!externalId) return null
+    const rawId = match?.[1]
+    if (!rawId) return null
+    const numericId = Number(rawId)
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) return null
+    const externalId = String(numericId)
 
     return {
         providerKey: 'booth',
@@ -26,8 +29,9 @@ export const isGithubRepositoryId = (value: string) => githubRepositoryPattern.t
 export const matchGithubCatalogUrl: CatalogReferenceMatcher = (url) => {
     if (url.hostname.toLowerCase() !== 'github.com') return null
 
-    const externalId = url.pathname.match(/^\/+([\w-]+\/[\w.-]+)\/*$/)?.[1]
-    if (!externalId) return null
+    const rawId = url.pathname.match(/^\/+([\w-]+\/[\w.-]+)\/*$/)?.[1]
+    if (!rawId) return null
+    const externalId = rawId.toLowerCase()
 
     return {
         providerKey: 'github',

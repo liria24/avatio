@@ -2,9 +2,7 @@
 const { values, addTag, removeTag } = useSetupCompose()
 const open = ref(false)
 const input = ref('')
-const { data: tags } = useSetupTags({
-    transform: (result) => result.map(({ tag }) => tag),
-})
+const { data: tags } = useSetupTags({ transform: (result) => result.map(({ tag }) => tag) })
 const suggestions = computed(() => {
     const query = input.value.trim().toLocaleLowerCase()
     return (tags.value ?? [])
@@ -40,7 +38,6 @@ const choose = (tag: string) => {
                         @keydown.escape="open = false"
                     />
                 </template>
-
                 <template v-if="suggestions.length" #content>
                     <UScrollArea class="max-h-64">
                         <UButton

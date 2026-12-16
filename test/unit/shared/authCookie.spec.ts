@@ -1,14 +1,27 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 
 import { hasBetterAuthSessionCookie } from '../../../shared/utils/authCookie'
 
 describe('hasBetterAuthSessionCookie', () => {
-    it('matches only supported session cookie names', () => {
-        expect(hasBetterAuthSessionCookie('i18n_redirected=ja')).toBe(false)
-        expect(hasBetterAuthSessionCookie('better-auth.session_token-extra=value')).toBe(false)
-        expect(hasBetterAuthSessionCookie('unrelated-better-auth=value')).toBe(false)
-        expect(hasBetterAuthSessionCookie('theme=dark; better-auth.session_token=value')).toBe(true)
-        expect(hasBetterAuthSessionCookie('__Secure-better-auth.session_token=value')).toBe(true)
-        expect(hasBetterAuthSessionCookie('better-auth-session-token=value')).toBe(true)
+    it('matches supported Better Auth session, data, and multi-session cookies', () => {
+        expect(
+            [
+                'i18n_redirected=ja',
+                'better-auth.session_token-extra=value',
+                'unrelated-better-auth=value',
+            ].map(hasBetterAuthSessionCookie),
+        ).toEqual([false, false, false])
+        expect(
+            [
+                'theme=dark; better-auth.session_token=value',
+                '__Secure-better-auth.session_token=value',
+                '__Host-better-auth.session_token=value',
+                'better-auth-session-token=value',
+                'better-auth.session_data=cached',
+                '__Secure-better-auth.session_data=cached',
+                'better-auth.session_token_multi-user1=value',
+                '__Secure-better-auth.session_token_multi-user1=value',
+            ].map(hasBetterAuthSessionCookie),
+        ).toEqual([true, true, true, true, true, true, true, true])
     })
 })

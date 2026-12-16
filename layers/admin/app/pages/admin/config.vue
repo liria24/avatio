@@ -4,44 +4,38 @@ import type { AppConfig, ProviderAdmissionConfig } from '@avatio/core/contracts'
 import { useForm } from '@tanstack/vue-form'
 
 const { saveAppConfig } = useAdmin()
-const { data, status, refresh } = await useFetch<AppConfig>('/api/admin/config', {
-    dedupe: 'defer',
-})
-const {
-    data: overrideResponse,
-    status: overrideStatus,
-    refresh: refreshOverrides,
-} = await useFetch<PaginationResponse<AdminCatalogItemView[]>>('/api/admin/items', {
-    dedupe: 'defer',
-    query: { manualCategoryOverride: true },
-})
+const [
+    { data, status, refresh },
+    { data: overrideResponse, status: overrideStatus, refresh: refreshOverrides },
+] = await Promise.all([
+    useFetch<AppConfig>('/api/admin/config', { dedupe: 'defer' }),
+    useFetch<PaginationResponse<AdminCatalogItemView[]>>('/api/admin/items', {
+        dedupe: 'defer',
+        query: { manualCategoryOverride: true },
+    }),
+])
 
 const cloneAdmissions = (providers: ProviderAdmissionConfig[]) =>
-    providers.map((provider) => ({
-        ...provider,
-        facets: provider.facets.map((facet) => ({
-            ...facet,
-            options: facet.options.map((option) => ({ ...option })),
-        })),
+    providers.map((p) => ({
+        ...p,
+        facets: p.facets.map((f) => ({ ...f, options: f.options.map((o) => ({ ...o })) })),
     }))
 
 const admissionForm = useForm({
-    defaultValues: {
-        providers: cloneAdmissions(data.value?.providerAdmissions ?? []),
-    },
+    defaultValues: { providers: cloneAdmissions(data.value?.providerAdmissions ?? []) },
     onSubmit: async ({ value, formApi }) => {
         const saved = await saveAppConfig({
-            providerAdmissionRules: value.providers.flatMap((provider) =>
-                provider.facets.flatMap((facet) =>
-                    facet.options.flatMap((option) =>
-                        option.decision
+            providerAdmissionRules: value.providers.flatMap((p) =>
+                p.facets.flatMap((f) =>
+                    f.options.flatMap((o) =>
+                        o.decision
                             ? [
                                   {
-                                      providerKey: provider.providerKey,
-                                      facetKey: facet.key,
-                                      valueKey: option.valueKey,
-                                      label: option.label,
-                                      decision: option.decision,
+                                      providerKey: p.providerKey,
+                                      facetKey: f.key,
+                                      valueKey: o.valueKey,
+                                      label: o.label,
+                                      decision: o.decision,
                                   },
                               ]
                             : [],
@@ -69,25 +63,19 @@ const updateAdmissions = (update: (providers: ProviderAdmissionConfig[]) => void
     admissionForm.setFieldValue('providers', providers)
 }
 
-const setDecision = (
-    providerIndex: number,
-    facetIndex: number,
-    optionIndex: number,
-    decision: ProviderAdmissionDecision,
-) => {
+const setDecision = (pi: number, fi: number, oi: number, decision: ProviderAdmissionDecision) =>
     updateAdmissions((providers) => {
-        const option = providers[providerIndex]?.facets[facetIndex]?.options[optionIndex]
+        const option = providers[pi]?.facets[fi]?.options[oi]
         if (option) option.decision = decision
     })
-}
 
-const setConfiguredValues = (providerIndex: number, facetIndex: number, labels: string[]) => {
+const setConfiguredValues = (pi: number, fi: number, labels: string[]) =>
     updateAdmissions((providers) => {
-        const facet = providers[providerIndex]?.facets[facetIndex]
+        const facet = providers[pi]?.facets[fi]
         if (!facet) return
-        const existing = new Map(facet.options.map((option) => [option.label, option]))
+        const existing = new Map(facet.options.map((o) => [o.label, o]))
         const now = new Date().toISOString()
-        facet.options = [...new Set(labels.map((label) => label.trim()).filter(Boolean))].map(
+        facet.options = [...new Set(labels.map((l) => l.trim()).filter(Boolean))].map(
             (label) =>
                 existing.get(label) ?? {
                     valueKey: label,
@@ -98,7 +86,6 @@ const setConfiguredValues = (providerIndex: number, facetIndex: number, labels: 
                 },
         )
     })
-}
 
 useSeo({ title: 'Admin - Config' })
 </script>
@@ -116,12 +103,12 @@ useSeo({ title: 'Admin - Config' })
                         @click="reset"
                     />
                     <admissionForm.Subscribe
-                        v-slot="formState"
+                        v-slot="s"
                         :selector="
-                            (state) => ({
-                                canSubmit: state.canSubmit,
-                                isDefaultValue: state.isDefaultValue,
-                                isSubmitting: state.isSubmitting,
+                            (st) => ({
+                                canSubmit: st.canSubmit,
+                                isDefaultValue: st.isDefaultValue,
+                                isSubmitting: st.isSubmitting,
                             })
                         "
                     >
@@ -131,8 +118,8 @@ useSeo({ title: 'Admin - Config' })
                             icon="mingcute:save-2-fill"
                             label="Save admission"
                             color="neutral"
-                            :disabled="formState.isDefaultValue || !formState.canSubmit"
-                            :loading="formState.isSubmitting"
+                            :disabled="s.isDefaultValue || !s.canSubmit"
+                            :loading="s.isSubmitting"
                         />
                     </admissionForm.Subscribe>
                 </template>
@@ -151,7 +138,6 @@ useSeo({ title: 'Admin - Config' })
                     description="Provider admission rules are stored in D1. Runtime flags are evaluated by Cloudflare Flagship and fail closed when unavailable."
                     class="shrink-0"
                 />
-
                 <UPageCard title="Runtime flags" variant="subtle">
                     <USwitch
                         :model-value="data?.isMaintenance"
@@ -161,7 +147,6 @@ useSeo({ title: 'Admin - Config' })
                         disabled
                     />
                 </UPageCard>
-
                 <form
                     id="provider-admission-form"
                     class="contents"
@@ -175,7 +160,6 @@ useSeo({ title: 'Admin - Config' })
                         />
                     </admissionForm.ArrayField>
                 </form>
-
                 <AdminConfigCategoryOverrides
                     ref="categoryOverrides"
                     :initial-overrides="overrideResponse?.data ?? []"

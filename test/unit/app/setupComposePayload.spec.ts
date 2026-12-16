@@ -1,5 +1,5 @@
 import { createDefaultSetupComposeForm, type SetupDraftContent } from '@avatio/core/setups'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import {
     buildDraftImageMetadata,
@@ -10,54 +10,23 @@ import {
 import type { Setup } from '../../../shared/types/database'
 
 describe('setupComposePayload', () => {
-    afterEach(() => {
-        vi.restoreAllMocks()
-    })
+    afterEach(() => vi.restoreAllMocks())
 
-    it('builds image metadata keyed by image url with fallback ids', () => {
-        vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000099')
-        const content: SetupDraftContent = {
-            ...createDefaultSetupComposeForm(),
-            images: ['https://cdn.example.com/a.png', 'https://cdn.example.com/b.png'],
-            imageMetadata: {
-                'https://cdn.example.com/a.png': {
-                    id: 'img-a',
-                    objectKey: 'setup/user/a.png',
-                    width: 800,
-                    height: 600,
-                    themeColors: ['#ffffff'],
-                },
-            },
+    it('builds image metadata keyed by url with fallback ids and normalizes draft form values', () => {
+        const uuid = '00000000-0000-4000-8000-000000000099'
+        vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
+        const imgA = {
+            id: 'img-a',
+            objectKey: 'setup/user/a.png',
+            width: 800,
+            height: 600,
+            themeColors: ['#ffffff'],
         }
-
-        expect(buildDraftImageMetadata(content)).toEqual({
-            'https://cdn.example.com/a.png': {
-                id: 'img-a',
-                objectKey: 'setup/user/a.png',
-                width: 800,
-                height: 600,
-                themeColors: ['#ffffff'],
-            },
-            'https://cdn.example.com/b.png': {
-                id: '00000000-0000-4000-8000-000000000099',
-            },
-        })
-    })
-
-    it('normalizes draft form values by omitting imageMetadata and ensuring entry ids', () => {
-        vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000042')
         const content: SetupDraftContent = {
             ...createDefaultSetupComposeForm(),
             name: 'Normalized',
-            images: ['https://cdn.example.com/a.png'],
-            imageMetadata: {
-                'https://cdn.example.com/a.png': {
-                    id: 'img-a',
-                    objectKey: 'setup/user/a.png',
-                    width: 800,
-                    height: 600,
-                },
-            },
+            images: ['https://cdn.example.com/a.png', 'https://cdn.example.com/b.png'],
+            imageMetadata: { 'https://cdn.example.com/a.png': imgA },
             items: [
                 {
                     itemId: 'item-1',
@@ -76,13 +45,16 @@ describe('setupComposePayload', () => {
                 },
             ],
         }
-
-        const result = normalizeDraftFormValues(content)
-        expect('imageMetadata' in result).toBe(false)
-        expect(result.points).toEqual([])
-        expect(result.items).toEqual([
+        expect(buildDraftImageMetadata(content)).toEqual({
+            'https://cdn.example.com/a.png': imgA,
+            'https://cdn.example.com/b.png': { id: uuid },
+        })
+        const normalized = normalizeDraftFormValues(content)
+        expect('imageMetadata' in normalized).toBe(false)
+        expect(normalized.points).toEqual([])
+        expect(normalized.items).toEqual([
             {
-                id: '00000000-0000-4000-8000-000000000042',
+                id: uuid,
                 itemId: 'item-1',
                 category: 'avatar',
                 note: '',
@@ -100,7 +72,8 @@ describe('setupComposePayload', () => {
         ])
     })
 
-    it('maps a persisted setup record into draft content with image metadata and coauthors', () => {
+    it('maps a persisted setup record into draft content and builds the publish payload', () => {
+        const url = 'https://cdn.example.com/1.png'
         const setup = {
             id: 'setup-1',
             createdAt: new Date('2026-01-01T00:00:00Z'),
@@ -108,12 +81,7 @@ describe('setupComposePayload', () => {
             public: false,
             name: 'My Setup',
             description: null,
-            user: {
-                id: 'user-1',
-                username: 'owner',
-                name: 'Owner',
-                image: null,
-            },
+            user: { id: 'user-1', username: 'owner', name: 'Owner', image: null },
             images: [
                 {
                     id: 'img-1',
@@ -125,19 +93,14 @@ describe('setupComposePayload', () => {
                     contentType: 'image/png',
                     size: 12345,
                     etag: null,
-                    url: 'https://cdn.example.com/1.png',
+                    url,
                 },
             ],
             tags: ['vrchat'],
             coauthors: [
                 {
                     note: null,
-                    user: {
-                        id: 'user-2',
-                        username: 'coauthor',
-                        name: 'Coauthor',
-                        image: null,
-                    },
+                    user: { id: 'user-2', username: 'coauthor', name: 'Coauthor', image: null },
                 },
             ],
             entries: [
@@ -158,12 +121,11 @@ describe('setupComposePayload', () => {
             ],
             points: [{ id: 'p-1', imageId: 'img-1', entryId: 'entry-1', x: 0.5, y: 0.5 }],
         } as unknown as Setup
-
         expect(mapSetupToDraftContent(setup)).toEqual({
             public: false,
             name: 'My Setup',
             description: '',
-            images: ['https://cdn.example.com/1.png'],
+            images: [url],
             tags: ['vrchat'],
             coauthors: [{ userId: 'user-2', username: 'coauthor', note: '' }],
             items: [
@@ -178,7 +140,7 @@ describe('setupComposePayload', () => {
             ],
             points: [{ id: 'p-1', imageId: 'img-1', entryId: 'entry-1', x: 0.5, y: 0.5 }],
             imageMetadata: {
-                'https://cdn.example.com/1.png': {
+                [url]: {
                     id: 'img-1',
                     objectKey: 'setup/owner/1.png',
                     contentType: 'image/png',
@@ -190,38 +152,28 @@ describe('setupComposePayload', () => {
                 },
             },
         })
-    })
 
-    it('builds the publish payload with normalized tags and optional coauthor notes', () => {
         const form = {
             ...createDefaultSetupComposeForm(),
             public: true,
             name: 'Published Setup',
             description: 'Desc',
-            images: ['https://cdn.example.com/1.png'],
+            images: [url],
             tags: ['avatar', 'cute'],
             coauthors: [
                 { userId: 'u-1', username: 'first', note: 'Hair' },
                 { userId: 'u-2', username: 'second', note: '' },
             ],
-            items: [],
-            points: [],
         }
         const imageMetadata = {
-            'https://cdn.example.com/1.png': {
-                id: 'img-1',
-                objectKey: 'setup/1.png',
-                width: 500,
-                height: 500,
-            },
+            [url]: { id: 'img-1', objectKey: 'setup/1.png', width: 500, height: 500 },
         }
-
         expect(buildSetupPublishPayload(form, imageMetadata)).toEqual({
             public: true,
             name: 'Published Setup',
             description: 'Desc',
             items: [],
-            images: ['https://cdn.example.com/1.png'],
+            images: [url],
             imageMetadata,
             points: [],
             tags: [{ tag: 'avatar' }, { tag: 'cute' }],

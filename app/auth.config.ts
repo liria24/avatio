@@ -1,15 +1,13 @@
 import { defineClientAuth } from '@nuxtjs/better-auth/config'
 import {
-    adminClient,
     inferAdditionalFields,
     multiSessionClient,
     usernameClient,
 } from 'better-auth/client/plugins'
+import { feedbackClient } from 'better-feedback/client'
+import { notificationClient } from 'better-notif/client'
+import type { AvatioAuth } from '~~/server/utils/authSchemaOptions'
 
-// The Nuxt module hoists this config into its generated runtime chunk. Keep the
-// small client inference fragment self-contained so a source-relative import is
-// not emitted from that generated location. Runtime/schema ownership remains in
-// server/auth.config.ts and shared authSchemaOptions.
 const clientAdditionalFields = {
     bio: { type: 'string', required: false },
     links: { type: 'string[]', required: false },
@@ -19,8 +17,11 @@ const clientAdditionalFields = {
 export default defineClientAuth({
     plugins: [
         usernameClient(),
-        adminClient(),
         multiSessionClient(),
         inferAdditionalFields({ user: clientAdditionalFields }),
+        notificationClient<AvatioAuth>({
+            defaultQuery: { limit: 50, archived: 'unarchived' },
+        }),
+        feedbackClient<AvatioAuth>(),
     ],
 })

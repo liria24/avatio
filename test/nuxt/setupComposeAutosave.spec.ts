@@ -1,17 +1,18 @@
 import { mockNuxtImport, mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 
 import SetupComposePage from '~/pages/setup/compose.vue'
+
+import { slotStub, splitterStub } from '../helpers/vueStubs'
 
 const mocks = vi.hoisted(() => ({
     requestFetch: vi.fn(),
     user: { value: { id: 'autosave-user' } },
 }))
-
 mockNuxtImport('useUserSession', () => () => ({ user: mocks.user }))
 mockNuxtImport('useRequestFetch', () => () => mocks.requestFetch)
 mockNuxtImport('useMediaQuery', () => () => ({ value: true }))
-
+mockNuxtImport('useI18n', () => () => ({ t: (k: string) => k }))
 registerEndpoint('/api/setup-drafts', { method: 'GET', handler: () => [] })
 
 describe('Setup compose autosave UI', () => {
@@ -21,52 +22,40 @@ describe('Setup compose autosave UI', () => {
     })
 
     it('saves the latest field value and never presents an older in-flight save as current', async () => {
-        const first = Promise.withResolvers<{ revision: number }>()
-        const second = Promise.withResolvers<{ revision: number }>()
+        const [first, second] = [
+            Promise.withResolvers<{ revision: number }>(),
+            Promise.withResolvers<{ revision: number }>(),
+        ]
         mocks.requestFetch
             .mockImplementationOnce(() => first.promise)
             .mockImplementationOnce(() => second.promise)
         const wrapper = await mountSuspended(SetupComposePage, {
             global: {
+                mocks: { $t: (k: string) => k },
                 stubs: {
-                    SetupsComposeDraftsModal: { template: '<div><slot /></div>' },
+                    SetupsComposeDraftsModal: slotStub(),
                     SetupsComposeImages: true,
                     SetupsComposeTags: true,
                     SetupsComposeCoauthors: true,
                     SetupsComposeItems: true,
-                    USplitter: {
-                        template: '<div><slot name="left" /><slot name="right" /></div>',
-                    },
+                    USplitter: splitterStub,
                 },
             },
         })
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-
+        const status = () => wrapper.get('[data-testid="draft-status"]').text()
         const title = wrapper.get('input[name="name"]')
         await title.setValue('A')
-        expect(wrapper.get('[data-testid="draft-status"]').text()).toContain(
-            'setup.compose.draftStatus.unsaved',
-        )
-
+        expect(status()).toContain('setup.compose.draftStatus.unsaved')
         await vi.advanceTimersByTimeAsync(2000)
-        expect(wrapper.get('[data-testid="draft-status"]').text()).toContain(
-            'setup.compose.draftStatus.saving',
-        )
+        expect(status()).toContain('setup.compose.draftStatus.saving')
         expect(mocks.requestFetch).toHaveBeenCalledTimes(1)
-
         await title.setValue('B')
         first.resolve({ revision: 1 })
-        await vi.waitFor(() =>
-            expect(wrapper.get('[data-testid="draft-status"]').text()).toContain(
-                'setup.compose.draftStatus.unsaved',
-            ),
-        )
-
+        await vi.waitFor(() => expect(status()).toContain('setup.compose.draftStatus.unsaved'))
         await vi.advanceTimersByTimeAsync(2000)
         expect(mocks.requestFetch).toHaveBeenCalledTimes(2)
-        expect(wrapper.get('[data-testid="draft-status"]').text()).toContain(
-            'setup.compose.draftStatus.saving',
-        )
+        expect(status()).toContain('setup.compose.draftStatus.saving')
         expect(mocks.requestFetch).toHaveBeenLastCalledWith(
             expect.stringMatching(/^\/api\/setup-drafts\//),
             expect.objectContaining({
@@ -77,13 +66,8 @@ describe('Setup compose autosave UI', () => {
                 }),
             }),
         )
-
         second.resolve({ revision: 2 })
-        await vi.waitFor(() =>
-            expect(wrapper.get('[data-testid="draft-status"]').text()).toContain(
-                'setup.compose.draftStatus.saved',
-            ),
-        )
+        await vi.waitFor(() => expect(status()).toContain('setup.compose.draftStatus.saved'))
         wrapper.unmount()
     })
 })

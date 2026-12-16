@@ -1,49 +1,55 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { getFingerprint } from '../../../server/utils/fingerprint'
+import { getFingerprintFromHeaders } from '../../../server/utils/fingerprint'
 
-const mockUseEvent = vi.fn().mockReturnValue({})
-const mockGetHeaders = vi.fn()
-const mockGetRequestIP = vi.fn()
+const SECRET = 'test-fingerprint-hmac-secret-32chars'
 
-vi.stubGlobal('useEvent', mockUseEvent)
-vi.stubGlobal('getHeaders', mockGetHeaders)
-vi.stubGlobal('getRequestIP', mockGetRequestIP)
-
-describe('getFingerprint', () => {
+describe('getFingerprintFromHeaders', () => {
     beforeEach(() => {
-        mockGetHeaders.mockReturnValue({ 'user-agent': 'Mozilla/5.0' })
-        mockGetRequestIP.mockReturnValue('127.0.0.1')
+        vi.stubGlobal('__env__', { NUXT_BETTER_AUTH_SECRET: SECRET })
+    })
+    afterEach(() => {
+        vi.unstubAllGlobals()
     })
 
-    it('returns the same hash for the same IP and user-agent', async () => {
-        expect(await getFingerprint()).toBe(await getFingerprint())
-    })
+    it('hashes cf-connecting-ip with HMAC-SHA256, ignores User-Agent, and fails closed without secret', async () => {
+        const makeHeaders = (overrides: Record<string, string | null> = {}) => {
+            const headers = new Headers({
+                'cf-connecting-ip': '127.0.0.1',
+                'user-agent': 'Mozilla/5.0',
+            })
+            for (const [k, v] of Object.entries(overrides)) {
+                if (v === null) headers.delete(k)
+                else headers.set(k, v)
+            }
+            return headers
+        }
 
-    it('returns different hashes for different IPs', async () => {
-        mockGetRequestIP.mockReturnValueOnce('192.168.1.1')
-        const fp1 = await getFingerprint()
+        const first = await getFingerprintFromHeaders(makeHeaders())
+        expect(first).toMatch(/^[0-9a-f]{32}$/)
+        expect(await getFingerprintFromHeaders(makeHeaders())).toBe(first)
+        expect(
+            await getFingerprintFromHeaders(makeHeaders({ 'user-agent': 'DifferentBrowser/99.0' })),
+        ).toBe(first)
 
-        mockGetRequestIP.mockReturnValueOnce('10.0.0.1')
-        const fp2 = await getFingerprint()
+        const ip1 = await getFingerprintFromHeaders(
+            makeHeaders({ 'cf-connecting-ip': '192.168.1.1' }),
+        )
+        expect(ip1).not.toBe(
+            await getFingerprintFromHeaders(makeHeaders({ 'cf-connecting-ip': '10.0.0.1' })),
+        )
 
-        expect(fp1).not.toBe(fp2)
-    })
+        const missingIp = await getFingerprintFromHeaders(makeHeaders({ 'cf-connecting-ip': null }))
+        expect(missingIp).toMatch(/^[0-9a-f]{32}$/)
+        expect(missingIp).not.toBe(first)
 
-    it('returns different hashes for different user-agents', async () => {
-        mockGetHeaders.mockReturnValueOnce({ 'user-agent': 'Chrome/120' })
-        const fp1 = await getFingerprint()
+        expect(await getFingerprintFromHeaders(makeHeaders(), { fallbackSecret: SECRET })).toBe(
+            first,
+        )
 
-        mockGetHeaders.mockReturnValueOnce({ 'user-agent': 'Firefox/121' })
-        const fp2 = await getFingerprint()
-
-        expect(fp1).not.toBe(fp2)
-    })
-
-    it('falls back to "unknown" when user-agent header is absent', async () => {
-        mockGetHeaders.mockReturnValue({})
-        const fp = await getFingerprint()
-        mockGetHeaders.mockReturnValue({ 'user-agent': 'unknown' })
-        expect(fp).toBe(await getFingerprint())
+        vi.stubGlobal('__env__', {})
+        await expect(getFingerprintFromHeaders(makeHeaders())).rejects.toMatchObject({
+            statusCode: 500,
+        })
     })
 })

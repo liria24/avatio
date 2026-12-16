@@ -1,6 +1,6 @@
 import { mockNuxtImport, mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { DOMWrapper } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { ref } from 'vue'
 
 import Coauthors from '~/components/setups/compose/coauthors.vue'
@@ -10,6 +10,7 @@ import type { SetupComposeEntry } from '~/composables/setupComposeEntries'
 
 const mocks = vi.hoisted(() => ({ compose: {} as Record<string, unknown> }))
 mockNuxtImport('useSetupCompose', () => () => mocks.compose)
+mockNuxtImport('useI18n', () => () => ({ t: (k: string) => k }))
 registerEndpoint('/api/items/suggested', () => [])
 
 const entry = (id: string, category: ItemCategory = 'avatar'): SetupComposeEntry => ({
@@ -25,13 +26,13 @@ const entry = (id: string, category: ItemCategory = 'avatar'): SetupComposeEntry
 })
 const menuAction = async (label: string) => {
     await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).not.toBeNull())
-    const action = [...document.querySelectorAll('[role="menuitem"]')].find((item) =>
-        item.textContent?.includes(label),
-    )!
-    await new DOMWrapper(action).trigger('click')
+    await new DOMWrapper(
+        [...document.querySelectorAll('[role="menuitem"]')].find((i) =>
+            i.textContent?.includes(label),
+        )!,
+    ).trigger('click')
     await nextTick()
 }
-const stubs = { CommandPaletteItemSearch: { template: '<input aria-label="Search items" />' } }
 
 describe('Compose keyboard controls', () => {
     beforeEach(() => clearNuxtData())
@@ -39,21 +40,28 @@ describe('Compose keyboard controls', () => {
 
     it('reorders only the selected category, keeps focus on the moved item, and focuses a neighbour after removal', async () => {
         const entries = ref([entry('Alpha'), entry('Beta'), entry('Other', 'other')])
-        const reorderCategory = vi.fn((category: ItemCategory, next: SetupComposeEntry[]) => {
-            entries.value = [...next, ...entries.value.filter((item) => item.category !== category)]
-        })
         mocks.compose = {
             entries,
             totalItemsCount: computed(() => entries.value.length),
-            reorderCategory,
             itemSearchTerm: ref(''),
             itemScrollTop: ref(0),
             values: ref({ images: [] }),
-            removeItem: (_category: ItemCategory, id: string) => {
-                entries.value = entries.value.filter((item) => item.id !== id)
+            reorderCategory: vi.fn((c: ItemCategory, next: SetupComposeEntry[]) => {
+                entries.value = [...next, ...entries.value.filter((i) => i.category !== c)]
+            }),
+            removeItem: (_c: ItemCategory, id: string) => {
+                entries.value = entries.value.filter((i) => i.id !== id)
             },
         }
-        const wrapper = await mountSuspended(Items, { attachTo: document.body, global: { stubs } })
+        const wrapper = await mountSuspended(Items, {
+            attachTo: document.body,
+            global: {
+                mocks: { $t: (k: string) => k },
+                stubs: {
+                    CommandPaletteItemSearch: { template: '<input aria-label="Search items" />' },
+                },
+            },
+        })
         const trigger = wrapper.get('[data-entry-id="Alpha"] [data-reorder]')
         await trigger.trigger('keydown', { key: 'Enter' })
         await menuAction('reorder.down')
@@ -80,14 +88,14 @@ describe('Compose keyboard controls', () => {
         )
         mocks.compose = {
             coauthors,
-            setCoauthors: (next: typeof coauthors.value) => {
-                coauthors.value = next
-            },
-            removeCoauthor: (id: string) => {
-                coauthors.value = coauthors.value.filter(({ userId }) => userId !== id)
-            },
+            setCoauthors: (next: typeof coauthors.value) => (coauthors.value = next),
+            removeCoauthor: (id: string) =>
+                (coauthors.value = coauthors.value.filter(({ userId }) => userId !== id)),
         }
-        const wrapper = await mountSuspended(Coauthors, { attachTo: document.body })
+        const wrapper = await mountSuspended(Coauthors, {
+            attachTo: document.body,
+            global: { mocks: { $t: (k: string) => k } },
+        })
         const trigger = wrapper.get('[data-coauthor-id="Bo"] [data-reorder]')
         await trigger.trigger('keydown', { key: 'Enter' })
         await menuAction('reorder.up')
@@ -102,24 +110,23 @@ describe('Compose keyboard controls', () => {
         wrapper.unmount()
     })
 
-    it('labels shapekey fields, focuses invalid input, and keeps a useful focus after add/remove', async () => {
+    it('labels shapekey fields, focuses invalid input, and keeps focus after add/remove', async () => {
         const shapekeys = ref<SetupEntryShapekey[]>([])
         const wrapper = await mountSuspended(Item, {
             props: { item: entry('Avatar'), index: 0, count: 1, shapekeys: shapekeys.value },
+            global: { mocks: { $t: (k: string) => k } },
             attrs: {
-                'onShapekey-add': (key: SetupEntryShapekey) => {
-                    shapekeys.value.push({ name: key.name, value: key.value })
-                },
-                'onShapekey-remove': ({ index }: { index: number }) => {
-                    shapekeys.value.splice(index, 1)
-                },
+                'onShapekey-add': (k: SetupEntryShapekey) =>
+                    shapekeys.value.push({ name: k.name, value: k.value }),
+                'onShapekey-remove': ({ index }: { index: number }) =>
+                    shapekeys.value.splice(index, 1),
             },
             attachTo: document.body,
         })
-        const popover = wrapper
+        await wrapper
             .findAll('button')
-            .find((button) => button.text().includes('setup.compose.items.shapekeys'))!
-        await popover.trigger('click')
+            .find((b) => b.text().includes('setup.compose.items.shapekeys'))!
+            .trigger('click')
         await vi.waitFor(() =>
             expect(
                 document.querySelector('input[aria-label="dynamicFields.shapekeyName"]'),
@@ -128,23 +135,26 @@ describe('Compose keyboard controls', () => {
         const name = document.querySelector<HTMLInputElement>(
             'input[aria-label="dynamicFields.shapekeyName"]',
         )!
-        const add = document.querySelector<HTMLButtonElement>(
-            'button[aria-label="dynamicFields.addShapekey"]',
-        )!
-        add.click()
+        document
+            .querySelector<HTMLButtonElement>('button[aria-label="dynamicFields.addShapekey"]')!
+            .click()
         await vi.waitFor(() => expect(name.getAttribute('aria-invalid')).toBe('true'))
-        expect(document.activeElement).toBe(name)
-        expect(
+        expect([
+            document.activeElement,
             document.getElementById(name.getAttribute('aria-describedby')!)?.getAttribute('role'),
-        ).toBe('alert')
-        expect(wrapper.emitted('shapekey-add')).toBeUndefined()
+            wrapper.emitted('shapekey-add'),
+        ]).toEqual([name, 'alert', undefined])
         await new DOMWrapper(name).setValue('Smile')
         await new DOMWrapper(name).trigger('keydown', { key: 'Enter' })
-        expect(wrapper.emitted('shapekey-add')?.at(-1)).toEqual([
-            { category: 'avatar', id: 'Avatar', name: 'Smile', value: 0 },
+        expect([
+            wrapper.emitted('shapekey-add')?.at(-1),
+            shapekeys.value,
+            document.activeElement,
+        ]).toEqual([
+            [{ category: 'avatar', id: 'Avatar', name: 'Smile', value: 0 }],
+            [{ name: 'Smile', value: 0 }],
+            name,
         ])
-        expect(shapekeys.value).toEqual([{ name: 'Smile', value: 0 }])
-        expect(document.activeElement).toBe(name)
         document.querySelector<HTMLButtonElement>('[data-shapekey-remove]')!.click()
         expect(shapekeys.value).toEqual([])
         await vi.waitFor(() => expect(document.activeElement).toBe(name))

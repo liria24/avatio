@@ -1,22 +1,19 @@
 <script setup lang="ts">
-interface Props {
-    src: string
-    alt?: string
-}
-
-const props = defineProps<Props>()
-
+const props = defineProps<{ src: string; alt?: string }>()
 const open = defineModel<boolean>('open', { default: false })
 let returnFocus: HTMLElement | null = null
-
-const rememberFocus = () => {
-    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-}
+const rememberFocus = () =>
+    (returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null)
 const restoreFocus = (event: Event) => {
-    if (!returnFocus?.isConnected) return
+    const target = returnFocus
+    returnFocus = null
+    if (!target?.isConnected) return
     event.preventDefault()
-    returnFocus.focus({ preventScroll: true })
+    target.focus({ preventScroll: true })
 }
+onUnmounted(() => {
+    returnFocus = null
+})
 </script>
 
 <template>

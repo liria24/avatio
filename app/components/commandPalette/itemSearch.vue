@@ -24,10 +24,26 @@ const inputTerm = session.searchTerm
 const open = ref(false)
 const menu = ref<{ inputRef?: HTMLInputElement; viewportRef?: HTMLElement }>()
 const { t } = useI18n()
-const focusInput = () => nextTick(() => menu.value?.inputRef?.focus())
+
+const JOB_ICONS = {
+    resolving: 'svg-spinners:ring-resize',
+    queued: 'mingcute:time-fill',
+    failed: 'mingcute:warning-fill',
+    added: 'mingcute:check-fill',
+    duplicate: 'mingcute:check-fill',
+} as const
+const menuUi = {
+    content: 'max-w-[calc(100vw-2rem)]',
+    viewport: 'max-h-72',
+    item: 'min-h-14',
+    itemLabel: 'text-toned',
+    itemDescription: 'text-toned',
+    empty: 'text-toned',
+}
+
 const finishSelection = () => {
     open.value = false
-    if (props.session) void focusInput()
+    if (props.session) void nextTick(() => menu.value?.inputRef?.focus())
 }
 const selectItem = (item: CatalogItemView) => {
     if (composing.value || session.selectItem(item) !== 'added') return
@@ -35,7 +51,7 @@ const selectItem = (item: CatalogItemView) => {
     finishSelection()
 }
 const rows = computed(() => [
-    ...(props.allowResolve && urls.value.some((url) => !jobs.value.some((job) => job.url === url))
+    ...(props.allowResolve && urls.value.some((u) => !jobs.value.some((j) => j.url === u))
         ? [
               {
                   id: 'resolve-urls',
@@ -43,12 +59,11 @@ const rows = computed(() => [
                   icon: 'mingcute:link-fill',
                   disabled: atLimit.value,
                   item: undefined,
-                  onSelect: (event: Event) => {
-                      event.preventDefault()
-                      if (!composing.value) {
-                          session.resolveUrls()
-                          finishSelection()
-                      }
+                  onSelect: (e: Event) => {
+                      e.preventDefault()
+                      if (composing.value) return
+                      session.resolveUrls()
+                      finishSelection()
                   },
               },
           ]
@@ -59,15 +74,14 @@ const rows = computed(() => [
         description: item.primarySource?.publisher?.name,
         disabled: selectedIds.value.includes(item.id) || atLimit.value,
         item,
-        onSelect: (event: Event) => {
-            event.preventDefault()
+        onSelect: (e: Event) => {
+            e.preventDefault()
             selectItem(item)
         },
     })),
 ])
-watch(open, (value) => {
-    if (value) session.activate()
-})
+
+watch(open, (v) => v && session.activate())
 useInfiniteScroll(
     computed(() => menu.value?.viewportRef),
     () => session.fetchResults((session.pagination.value?.page ?? 0) + 1),
@@ -80,14 +94,13 @@ useInfiniteScroll(
             !!session.pagination.value?.hasNext,
     },
 )
-const onKeydown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter') return
-    // Reka handles the selected option before this bubbles; keep Enter out of the parent form.
-    event.preventDefault()
-    if (event.isComposing || composing.value) event.stopPropagation()
+const onKeydown = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    if (e.isComposing || composing.value) e.stopPropagation()
 }
-const onComposition = (value: boolean) => {
-    composing.value = value
+const onComposition = (v: boolean) => {
+    composing.value = v
     session.queueSearch()
 }
 </script>
@@ -114,14 +127,7 @@ const onComposition = (value: boolean) => {
             size="lg"
             autocomplete="off"
             class="w-full"
-            :ui="{
-                content: 'max-w-[calc(100vw-2rem)]',
-                viewport: 'max-h-72',
-                item: 'min-h-14',
-                itemLabel: 'text-toned',
-                itemDescription: 'text-toned',
-                empty: 'text-toned',
-            }"
+            :ui="menuUi"
             @compositionstart="onComposition(true)"
             @compositionend="onComposition(false)"
         >
@@ -137,20 +143,16 @@ const onComposition = (value: boolean) => {
                 <Icon v-else name="mingcute:link-fill" size="20" />
             </template>
             <template #item-trailing="{ item: row }">
-                <span v-if="selectedIds.includes(row.id)" class="text-toned text-xs">
-                    {{ $t('commandPalette.itemSearch.alreadyAdded') }}
-                </span>
+                <span v-if="selectedIds.includes(row.id)" class="text-toned text-xs">{{
+                    $t('commandPalette.itemSearch.alreadyAdded')
+                }}</span>
             </template>
             <template #empty>
-                <span role="option" aria-disabled="true">
-                    {{
-                        pending
-                            ? $t('commandPalette.itemSearch.searching')
-                            : failedPage
-                              ? $t('commandPalette.itemSearch.searchFailed')
-                              : $t('commandPalette.itemSearch.noResults')
-                    }}
-                </span>
+                <span role="option" aria-disabled="true">{{
+                    $t(
+                        `commandPalette.itemSearch.${pending ? 'searching' : failedPage ? 'searchFailed' : 'noResults'}`,
+                    )
+                }}</span>
             </template>
             <template v-if="failedPage" #content-bottom>
                 <UButton
@@ -168,7 +170,7 @@ const onComposition = (value: boolean) => {
             v-if="atLimit || tooManyUrls"
             color="warning"
             variant="soft"
-            :title="$t('commandPalette.itemSearch.' + (atLimit ? 'itemLimit' : 'urlLimit'))"
+            :title="$t(`commandPalette.itemSearch.${atLimit ? 'itemLimit' : 'urlLimit'}`)"
         />
         <div
             v-if="jobs.length"
@@ -176,22 +178,10 @@ const onComposition = (value: boolean) => {
             aria-live="polite"
         >
             <div v-for="job in jobs" :key="job.id" class="flex min-w-0 items-center gap-2 text-xs">
-                <Icon
-                    :name="
-                        job.status === 'resolving'
-                            ? 'svg-spinners:ring-resize'
-                            : job.status === 'queued'
-                              ? 'mingcute:time-fill'
-                              : job.status === 'failed'
-                                ? 'mingcute:warning-fill'
-                                : 'mingcute:check-fill'
-                    "
-                    size="16"
-                    class="shrink-0"
-                />
+                <Icon :name="JOB_ICONS[job.status]" size="16" class="shrink-0" />
                 <span class="text-toned min-w-0 grow truncate" :title="job.url">{{ job.url }}</span>
                 <span class="text-toned shrink-0">{{
-                    $t('commandPalette.itemSearch.' + (job.error ?? job.status))
+                    $t(`commandPalette.itemSearch.${job.error ?? job.status}`)
                 }}</span>
                 <UButton
                     v-if="job.status === 'failed'"

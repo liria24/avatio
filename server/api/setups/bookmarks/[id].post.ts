@@ -1,9 +1,7 @@
 import { bookmarks } from '@@/database/schema'
 import { z } from 'zod'
 
-const params = z.object({
-    id: z.string(),
-})
+const params = z.object({ id: z.string() })
 
 export default authedSessionEventHandler(
     async ({ session, db }) => {
@@ -16,26 +14,17 @@ export default authedSessionEventHandler(
             where: {
                 id: { eq: id },
                 hidAt: { isNull: true },
-                user: {
-                    OR: [{ banned: { eq: false } }, { banned: { isNull: true } }],
-                },
+                user: { OR: [{ banned: { eq: false } }, { banned: { isNull: true } }] },
             },
             columns: { id: true, userId: true, public: true },
         })
-        if (!setup) throw serverError.notFound()
-        if (!setup.public && setup.userId !== session.user.id) throw serverError.notFound()
-
+        if (!setup || (!setup.public && setup.userId !== session.user.id))
+            throw serverError.notFound()
         await db
             .insert(bookmarks)
-            .values({
-                setupId: id,
-                userId: session.user.id,
-            })
+            .values({ setupId: id, userId: session.user.id })
             .onConflictDoNothing({ target: [bookmarks.userId, bookmarks.setupId] })
-
         return null
     },
-    {
-        rejectBannedUser: true,
-    },
+    { rejectBannedUser: true },
 )

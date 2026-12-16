@@ -1,35 +1,36 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 
 import { useSetupEntrance } from '../../app/composables/setupEntrance'
 
 describe('page-owned Setup entrance assignments', () => {
-    it('commits only successful displays, separately per tab, and retires interrupted batches', () => {
-        const entrance = useSetupEntrance()
-        expect(entrance.display('owned', false, ['a']).size).toBe(0)
-        expect(entrance.tabs.owned.visited).toBe(false)
-        expect(entrance.display('owned', true, ['a']).get('a')?.delay).toBe(0)
-        expect(entrance.display('latest', true, ['a']).has('a')).toBe(true)
-        expect(entrance.display('owned', true, ['a']).size).toBe(0)
-        entrance.display('bookmarked', true, [])
-        expect(entrance.tabs.bookmarked.visited).toBe(true)
-        expect(entrance.display('bookmarked', true, ['new-filter-result']).size).toBe(0)
-        entrance.append('owned', ['background'])
-        expect(entrance.display('owned', true, ['a', 'background']).size).toBe(0)
-    })
-    it('fixes index-order delays within each explicit batch and never reassigns consumed IDs', () => {
-        const entrance = useSetupEntrance()
-        const ids = Array.from({ length: 24 }, (_, index) => String(index))
-        const pending = entrance.display('latest', true, ids)
-        expect([...pending.values()].map((batch) => batch.delay)).toEqual(
+    it('commits only successful displays per tab, fixes batch delays, and never reassigns consumed IDs', () => {
+        const e1 = useSetupEntrance()
+        expect(e1.display('owned', false, ['a']).size).toBe(0)
+        expect(e1.tabs.owned.visited).toBe(false)
+        expect(e1.display('owned', true, ['a']).get('a')?.delay).toBe(0)
+        expect(e1.display('latest', true, ['a']).has('a')).toBe(true)
+        expect(e1.display('owned', true, ['a']).size).toBe(0)
+        e1.display('bookmarked', true, [])
+        expect(e1.tabs.bookmarked.visited).toBe(true)
+        expect(e1.display('bookmarked', true, ['new-filter-result']).size).toBe(0)
+        e1.append('owned', ['background'])
+        expect(e1.display('owned', true, ['a', 'background']).size).toBe(0)
+
+        const e2 = useSetupEntrance()
+        const ids = Array.from({ length: 24 }, (_, i) => String(i))
+        const pending = e2.display('latest', true, ids)
+        expect([...pending.values()].map((b) => b.delay)).toEqual(
             ids.map((_, rank) => rank * (180 / 23)),
         )
-        pending.delete('0') // mounted/started, without waiting for animationend
-        entrance.append('latest', ['0', '24', '25'])
-        expect(pending.has('0')).toBe(false)
-        expect(pending.get('23')?.delay).toBe(180)
-        expect(pending.get('24')).toEqual({ delay: 0, appended: true })
-        expect(pending.get('25')?.delay).toBe(32)
-        entrance.display('latest', true, [...ids, 'filter'])
+        pending.delete('0')
+        e2.append('latest', ['0', '24', '25'])
+        expect([
+            pending.has('0'),
+            pending.get('23')?.delay,
+            pending.get('24'),
+            pending.get('25')?.delay,
+        ]).toEqual([false, 180, { delay: 0, appended: true }, 32])
+        e2.display('latest', true, [...ids, 'filter'])
         expect(pending.has('filter')).toBe(false)
         expect(useSetupEntrance().display('latest', true, ['0']).has('0')).toBe(true)
     })

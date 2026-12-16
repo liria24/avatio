@@ -31,9 +31,13 @@ export const sanitizeEmailHtml = (html: string) =>
             'th',
             'td',
         ],
-        allowedAttributes: {
-            a: ['href', 'target'],
-        },
+        allowedAttributes: { a: ['href', 'target', 'rel'] },
         allowedSchemes: ['http', 'https', 'mailto'],
+        transformTags: {
+            a: sanitizeHtml.simpleTransform('a', {
+                target: '_blank',
+                rel: 'noopener noreferrer',
+            }),
+        },
         disallowedTagsMode: 'discard',
     })

@@ -18,28 +18,23 @@ const query = z.object({
         .default(ADMIN_AUDIT_LOG_API_DEFAULT_LIMIT),
 })
 
-export default promiseEventHandler<PaginationResponse<AuditLog[]>>(async ({ db, event }) => {
-    await requireAdminSession(event)
+export default adminEventHandler<PaginationResponse<AuditLog[]>>(async ({ db }) => {
     const { q, sort, userId, action, targetType, targetId, page, limit } =
         await validateQuery(query)
-
     const offset = (page - 1) * limit
+    const eqOrEmpty = <T>(v: T | null | undefined) => (v ? { eq: v } : EmptyFilter)
 
     const data = await db.query.auditLogs.findMany({
-        extras: {
-            count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)`,
-        },
+        extras: { count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)` },
         limit,
         offset,
-        orderBy: {
-            createdAt: sort,
-        },
+        orderBy: { createdAt: sort },
         where: {
             RAW: (table) => (q ? searchText(table.details, q) : EmptyFilter),
-            userId: userId ? { eq: userId } : EmptyFilter,
-            action: action ? { eq: action } : EmptyFilter,
-            targetType: targetType ? { eq: targetType } : EmptyFilter,
-            targetId: targetId ? { eq: targetId } : EmptyFilter,
+            userId: eqOrEmpty(userId),
+            action: eqOrEmpty(action),
+            targetType: eqOrEmpty(targetType),
+            targetId: eqOrEmpty(targetId),
         },
         columns: {
             id: true,
@@ -61,20 +56,9 @@ export default promiseEventHandler<PaginationResponse<AuditLog[]>>(async ({ db, 
                     bio: true,
                     links: true,
                 },
-                with: {
-                    badges: {
-                        columns: {
-                            badge: true,
-                            createdAt: true,
-                        },
-                    },
-                },
+                with: { badges: { columns: { badge: true, createdAt: true } } },
             },
         },
     })
-
-    return {
-        data,
-        pagination: createPagination(data[0]?.count || 0, page, limit, offset),
-    }
+    return { data, pagination: createPagination(data[0]?.count || 0, page, limit, offset) }
 })

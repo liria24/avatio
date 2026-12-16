@@ -2,8 +2,8 @@ import { join } from 'node:path'
 
 export const getLocalD1Paths = (rootDirectory: string) => ({
     configPath: join(rootDirectory, '.data', 'wrangler.local.json'),
-    persistencePath: join(rootDirectory, '.data', 'd1'),
-    proxyPersistencePath: join(rootDirectory, '.data', 'd1', 'v3'),
+    persistencePath: join(rootDirectory, '.wrangler', 'state'),
+    proxyPersistencePath: join(rootDirectory, '.wrangler', 'state', 'v3'),
 })
 
 export const createLocalD1Config = (rootDirectory: string) => ({

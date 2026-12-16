@@ -7,4 +7,9 @@ export class CloudflareCatalogSyncQueue implements CatalogSyncQueue {
     async enqueue(message: CatalogSyncMessage): Promise<void> {
         await this.queue.send(message)
     }
+
+    async enqueueBatch(messages: readonly CatalogSyncMessage[]): Promise<void> {
+        if (!messages.length) return
+        await this.queue.sendBatch(messages.map((body) => ({ body })))
+    }
 }

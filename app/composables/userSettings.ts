@@ -6,10 +6,11 @@ export const useUserSettings = (options: { immediate?: boolean } = {}) =>
         dedupe: 'defer',
         lazy: false,
         immediate: options.immediate ?? true,
+        getCachedData: (key, nuxtApp) => nuxtApp.payload.data[key] ?? nuxtApp.static.data[key],
     })
 
-export const useUserSettingsUpdate = () => {
-    const update = (
+export const useUserSettingsUpdate = () => ({
+    update: (
         body: z.infer<typeof userSettingsUpdateSchema>,
         options?: Omit<Parameters<typeof $fetch<unknown, '/api/users/me/settings'>>[1], 'body'>,
     ) =>
@@ -17,10 +18,6 @@ export const useUserSettingsUpdate = () => {
             method: 'PUT',
             ...options,
             body,
-            onResponse() {
-                void refreshNuxtData('user-settings')
-            },
-        })
-
-    return { update }
-}
+            onResponse: () => void refreshNuxtData('user-settings'),
+        }),
+})

@@ -19,10 +19,7 @@ export const normalizeDraftFormValues = (content: SetupDraftContent): SetupCompo
     const { imageMetadata: _, ...formValues } = content
     return {
         ...formValues,
-        items: formValues.items.map((entry) => ({
-            ...entry,
-            id: entry.id ?? crypto.randomUUID(),
-        })),
+        items: formValues.items.map((e) => ({ ...e, id: e.id ?? crypto.randomUUID() })),
         points: formValues.points ?? [],
     }
 }
@@ -39,27 +36,27 @@ export const mapSetupToDraftContent = (setup: Setup): SetupDraftContent => ({
             username: user.username,
             note: note ?? '',
         })) ?? [],
-    items: setup.entries.map((item) => ({
-        id: item.id,
-        itemId: item.catalogItem.id,
-        category: item.category,
-        note: item.note ?? '',
-        unsupported: item.unsupported ?? false,
-        shapekeys: item.shapekeys ?? [],
+    items: setup.entries.map((i) => ({
+        id: i.id,
+        itemId: i.catalogItem.id,
+        category: i.category,
+        note: i.note ?? '',
+        unsupported: i.unsupported ?? false,
+        shapekeys: i.shapekeys ?? [],
     })),
     points: setup.points ?? [],
     imageMetadata: Object.fromEntries(
-        (setup.images ?? []).map((image) => [
-            image.url,
+        (setup.images ?? []).map((img) => [
+            img.url,
             {
-                id: image.id,
-                objectKey: image.objectKey,
-                contentType: image.contentType ?? undefined,
-                size: image.size ?? undefined,
-                etag: image.etag ?? undefined,
-                width: image.width,
-                height: image.height,
-                themeColors: image.themeColors ?? null,
+                id: img.id,
+                objectKey: img.objectKey,
+                contentType: img.contentType ?? undefined,
+                size: img.size ?? undefined,
+                etag: img.etag ?? undefined,
+                width: img.width,
+                height: img.height,
+                themeColors: img.themeColors ?? null,
             },
         ]),
     ),
@@ -78,8 +75,5 @@ export const buildSetupPublishPayload = (
     imageMetadata,
     ...(includeItemPoints && { points: values.points }),
     tags: values.tags.map((tag) => ({ tag })),
-    coauthors: values.coauthors.map(({ userId, note }) => ({
-        userId,
-        note: note || undefined,
-    })),
+    coauthors: values.coauthors.map(({ userId, note }) => ({ userId, note: note || undefined })),
 })

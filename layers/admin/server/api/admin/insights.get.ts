@@ -1,9 +1,7 @@
 import { z } from 'zod'
 
 const log = logger('/api/admin/insights:GET')
-const querySchema = z.object({
-    days: z.enum(['7', '30', '90']).default('30').transform(Number),
-})
+const querySchema = z.object({ days: z.enum(['7', '30', '90']).default('30').transform(Number) })
 
 const loadSection = async <T>(name: string, configured: boolean, load: () => Promise<T>) => {
     if (!configured) return { status: 'unconfigured' as const }
@@ -15,99 +13,48 @@ const loadSection = async <T>(name: string, configured: boolean, load: () => Pro
     }
 }
 
-export default promiseEventHandler(async ({ event }) => {
-    await requireAdminSession(event)
+export default adminEventHandler(async ({ event }) => {
     applyNoStoreCache(event)
-
     const { days } = await validateQuery(querySchema)
     const to = new Date()
     const from = new Date(
         Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate() - days + 1),
     )
     const time = { from: from.toISOString(), to: to.toISOString() }
-    const cloudflareConfigured = configureCloudflareInsight(event)
-    const searchConfigured = isGoogleSearchConsoleConfigured(event)
+    const daily = { ...time, grain: 'day' as const }
     const insight = useInsight()
+    const gscMetrics = ['clicks', 'impressions', 'ctr', 'averagePosition'] as const
 
     const [application, traffic, search] = await Promise.all([
-        loadSection('application', true, async () => {
-            const result = await insight.query((query) => ({
-                application: query.metrics({
-                    metrics: ['totalUsers', 'activeSetups'],
-                    time: { ...time, grain: 'day' },
-                }),
-            }))
-            return result.application
-        }),
-        loadSection('Cloudflare Web Analytics', cloudflareConfigured, () =>
-            insight.query((query) => ({
-                totals: query.metrics({
-                    metrics: ['pageViews', 'visits'],
-                    time,
-                }),
-                series: query.metrics({
-                    metrics: ['pageViews', 'visits'],
-                    time: { ...time, grain: 'day' },
-                }),
-                pages: query.metrics({
-                    metrics: ['pageViews'],
-                    dimensions: ['path'],
-                    limit: 10,
-                    time,
-                }),
-                countries: query.metrics({
-                    metrics: ['pageViews'],
-                    dimensions: ['country'],
-                    limit: 10,
-                    time,
-                }),
-                devices: query.metrics({
-                    metrics: ['pageViews'],
-                    dimensions: ['device'],
-                    limit: 10,
-                    time,
-                }),
-                referrers: query.metrics({
-                    metrics: ['pageViews'],
-                    dimensions: ['referer'],
-                    limit: 10,
-                    time,
-                }),
-            })),
+        loadSection('application', true, () =>
+            insight.metrics({ metrics: ['totalUsers', 'activeSetups'], time: daily }),
         ),
-        loadSection('Google Search Console', searchConfigured, async () => {
+        loadSection('Cloudflare Web Analytics', isCloudflareInsightConfigured(event), async () => {
+            const [totals, series, pages, countries, devices, referrers] = await Promise.all([
+                insight.metrics({ metrics: ['pageViews', 'visits'], time }),
+                insight.metrics({ metrics: ['pageViews', 'visits'], time: daily }),
+                ...(['path', 'country', 'device', 'referer'] as const).map((dim) =>
+                    insight.metrics({ metrics: ['pageViews'], dimensions: [dim], limit: 10, time }),
+                ),
+            ])
+            return { totals, series, pages, countries, devices, referrers }
+        }),
+        loadSection('Google Search Console', isGoogleSearchConsoleConfigured(event), async () => {
             await getGoogleSearchConsoleAccessToken()
-            return insight.query((query) => ({
-                totals: query.metrics({
-                    metrics: ['clicks', 'impressions', 'ctr', 'averagePosition'],
-                    time,
-                }),
-                series: query.metrics({
-                    metrics: ['clicks', 'impressions', 'ctr', 'averagePosition'],
-                    time: { ...time, grain: 'day' },
-                }),
-                queries: query.metrics({
-                    metrics: ['clicks', 'impressions'],
-                    dimensions: ['query'],
-                    limit: 10,
-                    time,
-                }),
-                pages: query.metrics({
-                    metrics: ['clicks', 'impressions'],
-                    dimensions: ['page'],
-                    limit: 10,
-                    time,
-                }),
-            }))
+            const [totals, series, queries, pages] = await Promise.all([
+                insight.metrics({ metrics: [...gscMetrics], time }),
+                insight.metrics({ metrics: [...gscMetrics], time: daily }),
+                ...(['query', 'page'] as const).map((dim) =>
+                    insight.metrics({
+                        metrics: ['clicks', 'impressions'],
+                        dimensions: [dim],
+                        limit: 10,
+                        time,
+                    }),
+                ),
+            ])
+            return { totals, series, queries, pages }
         }),
     ])
-
-    return {
-        days,
-        from: time.from,
-        to: time.to,
-        application,
-        traffic,
-        search,
-    }
+    return { days, from: time.from, to: time.to, application, traffic, search }
 })

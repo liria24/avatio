@@ -13,8 +13,8 @@ export const useAvatioContent = (
     const key = computed(() => `avatio-content:${toValue(locale)}:${normalizedSlug.value}`)
 
     return useAsyncData(key, () =>
-        requestFetch<AvatioContentPage>(`/api/avatio/content/${normalizedSlug.value}`, {
-            query: { locale: toValue(locale) },
-        }),
+        requestFetch<AvatioContentPage>(
+            `/api/avatio/content/${normalizedSlug.value}?locale=${encodeURIComponent(toValue(locale))}`,
+        ),
     )
 }

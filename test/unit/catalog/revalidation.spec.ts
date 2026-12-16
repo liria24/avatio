@@ -8,6 +8,7 @@ import {
     type ItemSource,
     type SourceLease,
 } from '@avatio/core/catalog'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 const source = (overrides: Partial<ItemSource> = {}): ItemSource => ({
     id: 'source-1',
@@ -31,7 +32,7 @@ const source = (overrides: Partial<ItemSource> = {}): ItemSource => ({
     ...overrides,
 })
 
-const repository = (implementations: Partial<CatalogRepository> = {}): CatalogRepository => ({
+const repo = (impl: Partial<CatalogRepository> = {}): CatalogRepository => ({
     findProviderAdmissionRules: vi.fn(async () => []),
     observeProviderAdmissionOptions: vi.fn(async () => undefined),
     findItem: vi.fn(async () => null),
@@ -47,176 +48,183 @@ const repository = (implementations: Partial<CatalogRepository> = {}): CatalogRe
     releaseSourceLease: vi.fn(async () => undefined),
     markSyncStarted: vi.fn(async () => source({ syncState: 'syncing' })),
     completeSourceSync: vi.fn(async () => 'catalog-item-1'),
-    ...implementations,
+    ...impl,
 })
 
-describe('demand-driven Catalog source enqueueing', () => {
-    it('does not enqueue when a source is not due', async () => {
-        const repo = repository()
+const snap = (
+    ref: { providerKey: string; externalId: string; canonicalUrl: string },
+    name: string,
+) => ({
+    reference: {
+        providerKey: ref.providerKey,
+        externalId: ref.externalId,
+        canonicalUrl: ref.canonicalUrl,
+    },
+    name,
+    image: null,
+    price: null,
+    popularityCount: null,
+    nsfw: false,
+    category: null,
+    metadata: {},
+    publisherSourceId: null,
+})
+
+const lease: SourceLease = { sourceId: 'source-1', token: 'lease-1', expiresAt: new Date(1000) }
+const expectedMsg = {
+    version: 2,
+    type: 'catalog.sync-source',
+    sourceId: 'source-1',
+    leaseToken: 'lease-1',
+}
+
+describe('Catalog source enqueueing & sync state machine', () => {
+    it('skips undue sources, deduplicates concurrent claims, releases lease on send error, and supports force enqueue', async () => {
         const queue = { enqueue: vi.fn(async () => undefined) }
-        const result = await enqueueDueCatalogSources({
-            sourceIds: ['source-1'],
-            repository: repo,
-            queue,
-        })
-        expect(result.enqueued).toEqual([])
+        expect(
+            (await enqueueDueCatalogSources({ sourceIds: ['source-1'], repository: repo(), queue }))
+                .enqueued,
+        ).toEqual([])
         expect(queue.enqueue).not.toHaveBeenCalled()
-    })
 
-    it('allows one enqueue across concurrent claims', async () => {
         let leased = false
-        const claim = vi.fn(async (): Promise<SourceLease | null> => {
-            if (leased) return null
-            leased = true
-            return { sourceId: 'source-1', token: 'lease-1', expiresAt: new Date(1000) }
-        })
-        const repo = repository({ claimDueSource: claim })
-        const queue = { enqueue: vi.fn(async () => undefined) }
-
-        const results = await Promise.all([
-            enqueueDueCatalogSources({ sourceIds: ['source-1'], repository: repo, queue }),
-            enqueueDueCatalogSources({ sourceIds: ['source-1'], repository: repo, queue }),
-        ])
-
-        expect(results.flatMap(({ enqueued }) => enqueued)).toEqual(['source-1'])
+        const claim = () =>
+            repo({ claimDueSource: vi.fn(async () => (leased ? null : ((leased = true), lease))) })
+        const concurrent = await Promise.all(
+            [0, 1].map(() =>
+                enqueueDueCatalogSources({ sourceIds: ['source-1'], repository: claim(), queue }),
+            ),
+        )
+        expect(concurrent.flatMap(({ enqueued }) => enqueued)).toEqual(['source-1'])
         expect(queue.enqueue).toHaveBeenCalledOnce()
-        expect(queue.enqueue).toHaveBeenCalledWith({
-            version: 2,
-            type: 'catalog.sync-source',
-            sourceId: 'source-1',
-            leaseToken: 'lease-1',
-        })
-    })
+        expect(queue.enqueue).toHaveBeenCalledWith(expectedMsg)
 
-    it('releases the persistent lease when Queue send fails', async () => {
-        const lease = { sourceId: 'source-1', token: 'lease-1', expiresAt: new Date(1000) }
         const releaseSourceLease = vi.fn(async () => undefined)
-        const repo = repository({
-            claimDueSource: vi.fn(async () => lease),
-            releaseSourceLease,
-        })
-        const result = await enqueueDueCatalogSources({
+        const failed = await enqueueDueCatalogSources({
             sourceIds: ['source-1'],
-            repository: repo,
-            queue: {
-                enqueue: vi.fn(async () => {
-                    throw new Error('Queue unavailable')
-                }),
-            },
+            repository: repo({ claimDueSource: vi.fn(async () => lease), releaseSourceLease }),
+            queue: { enqueue: vi.fn(async () => Promise.reject(new Error('Queue unavailable'))) },
         })
-
-        expect(result.failed).toEqual(['source-1'])
+        expect(failed.failed).toEqual(['source-1'])
         expect(releaseSourceLease).toHaveBeenCalledWith(lease)
-    })
 
-    it('forces selected sources due without bypassing the D1 lease', async () => {
-        const lease = { sourceId: 'source-1', token: 'lease-1', expiresAt: new Date(1000) }
-        const scheduleSourceCheck = vi.fn(async (id: string) => id === 'source-1')
-        const claimDueSource = vi.fn(async () => lease)
-        const queue = { enqueue: vi.fn(async () => undefined) }
-        const result = await forceEnqueueCatalogSources({
+        queue.enqueue.mockClear()
+        const forced = await forceEnqueueCatalogSources({
             sourceIds: ['source-1', 'missing'],
-            repository: repository({ scheduleSourceCheck, claimDueSource }),
             queue,
             now: new Date(0),
+            repository: repo({
+                scheduleSourceCheck: vi.fn(async (id: string) => id === 'source-1'),
+                claimDueSource: vi.fn(async () => lease),
+            }),
         })
-
-        expect(result.enqueued).toEqual(['source-1'])
-        expect(result.notFound).toEqual(['missing'])
-        expect(queue.enqueue).toHaveBeenCalledWith({
-            version: 2,
-            type: 'catalog.sync-source',
-            sourceId: 'source-1',
-            leaseToken: 'lease-1',
-        })
+        expect(forced).toMatchObject({ enqueued: ['source-1'], notFound: ['missing'] })
+        expect(queue.enqueue).toHaveBeenCalledWith(expectedMsg)
     })
-})
 
-describe('Catalog synchronization state machine', () => {
     const run = async (
         provider: CatalogProvider,
         initial = source(),
-        implementations: Partial<CatalogRepository> = {},
+        impl: Partial<CatalogRepository> = {},
     ) => {
-        const completeSourceSync = vi.fn(async () => initial.itemId)
-        const repo = repository({
-            markSyncStarted: vi.fn(async () => initial),
-            completeSourceSync,
-            ...implementations,
-        })
-        const invalidate = vi.fn(async () => undefined)
+        const [completeSourceSync, invalidate] = [
+            vi.fn(async () => initial.itemId),
+            vi.fn(async () => undefined),
+        ]
         const result = await syncCatalogSource({
             sourceId: initial.id,
             leaseToken: 'lease-1',
-            repository: repo,
+            repository: repo({
+                markSyncStarted: vi.fn(async () => initial),
+                completeSourceSync,
+                ...impl,
+            }),
             providers: new CatalogProviderRegistry([provider]),
             cacheInvalidator: { invalidate },
             now: new Date('2026-08-24T00:00:00.000Z'),
         })
-        return { result, completeSourceSync, invalidate, repo }
+        return { result, completeSourceSync, invalidate }
     }
+    const stubProvider = (fetch: CatalogProvider['fetch']): CatalogProvider => ({
+        key: 'test',
+        matchUrl: () => null,
+        fetch,
+    })
 
-    it('records transient errors without changing availability or invalidating public data', async () => {
-        const { result, completeSourceSync, invalidate } = await run({
-            key: 'test',
-            matchUrl: () => null,
-            fetch: async () => ({ status: 'transient_error', errorKind: 'provider-http-500' }),
+    it('handles transient error, confirmed withdrawal, restoration, cache failure, and stale leases', async () => {
+        const transient = await run(
+            stubProvider(async () => ({
+                status: 'transient_error',
+                errorKind: 'provider-http-500',
+            })),
+        )
+        expect(transient.result).toMatchObject({
+            stale: false,
+            result: { status: 'transient_error' },
         })
-        expect(result.stale).toBe(false)
-        if (result.stale) throw new Error('Unexpected stale result')
-        expect(result.result.status).toBe('transient_error')
-        expect(completeSourceSync).toHaveBeenCalledWith(
+        expect(transient.completeSourceSync).toHaveBeenCalledWith(
             expect.objectContaining({
                 availability: undefined,
                 successful: false,
                 errorKind: 'provider-http-500',
             }),
         )
+        expect(transient.invalidate).not.toHaveBeenCalled()
+
+        const withdrawn = await run(
+            stubProvider(async () => ({ status: 'withdrawn', errorKind: 'provider-not-found' })),
+        )
+        expect(withdrawn.completeSourceSync).toHaveBeenCalledWith(
+            expect.objectContaining({ availability: 'withdrawn', successful: true }),
+        )
+        expect(withdrawn.invalidate).toHaveBeenCalledWith({ items: ['catalog-item-1'] })
+
+        const restored = await run(
+            stubProvider(async (ref) => ({ status: 'available', snapshot: snap(ref, 'Restored') })),
+            source({ availability: 'withdrawn' }),
+        )
+        expect(restored.completeSourceSync).toHaveBeenCalledWith(
+            expect.objectContaining({ availability: 'available', successful: true }),
+        )
+
+        const cacheErr = await syncCatalogSource({
+            sourceId: 'source-1',
+            leaseToken: 'lease-1',
+            repository: repo({ completeSourceSync: vi.fn(async () => 'catalog-item-1') }),
+            providers: new CatalogProviderRegistry([
+                stubProvider(async () => ({
+                    status: 'withdrawn',
+                    errorKind: 'provider-not-found',
+                })),
+            ]),
+            cacheInvalidator: {
+                invalidate: async () => Promise.reject(new Error('cache unavailable')),
+            },
+        })
+        expect(cacheErr.cacheInvalidationFailed).toBe(true)
+
+        const [markSyncStarted, completeSourceSync, invalidate] = [
+            vi.fn(async () => null),
+            vi.fn(async () => null),
+            vi.fn(),
+        ]
+        const stale = await syncCatalogSource({
+            sourceId: 'source-1',
+            leaseToken: 'old',
+            repository: repo({ markSyncStarted, completeSourceSync }),
+            providers: new CatalogProviderRegistry([]),
+            cacheInvalidator: { invalidate },
+        })
+        expect(stale.stale).toBe(true)
+        expect(markSyncStarted).toHaveBeenCalledWith('source-1', 'old', expect.any(Date))
+        expect(completeSourceSync).not.toHaveBeenCalled()
         expect(invalidate).not.toHaveBeenCalled()
     })
 
-    it('records a confirmed withdrawal and invalidates only its CatalogItem resource', async () => {
-        const { completeSourceSync, invalidate } = await run({
-            key: 'test',
-            matchUrl: () => null,
-            fetch: async () => ({ status: 'withdrawn', errorKind: 'provider-not-found' }),
-        })
-        expect(completeSourceSync).toHaveBeenCalledWith(
-            expect.objectContaining({ availability: 'withdrawn', successful: true }),
-        )
-        expect(invalidate).toHaveBeenCalledWith({ items: ['catalog-item-1'] })
-    })
-
-    it('can restore a previously withdrawn source', async () => {
-        const { completeSourceSync } = await run(
-            {
-                key: 'test',
-                matchUrl: () => null,
-                fetch: async (reference) => ({
-                    status: 'available',
-                    snapshot: {
-                        reference,
-                        name: 'Restored',
-                        image: null,
-                        price: null,
-                        popularityCount: null,
-                        nsfw: false,
-                        category: null,
-                        metadata: {},
-                        publisherSourceId: null,
-                    },
-                }),
-            },
-            source({ availability: 'withdrawn' }),
-        )
-        expect(completeSourceSync).toHaveBeenCalledWith(
-            expect.objectContaining({ availability: 'available', successful: true }),
-        )
-    })
-
-    it('admits an unknown observed category when an allowed configured tag matches', async () => {
+    it('admits an unknown observed category when an allowed configured tag matches and rejects otherwise', async () => {
         const provider: CatalogProvider = {
             key: 'test',
+            matchUrl: () => null,
             admission: {
                 match: 'any',
                 facets: [
@@ -224,91 +232,35 @@ describe('Catalog synchronization state machine', () => {
                     { key: 'tag', discovery: 'configured-only' },
                 ],
             },
-            matchUrl: () => null,
             getAdmissionSignals: () => [
                 { facetKey: 'category', valueKey: 'new', label: 'New category' },
                 { facetKey: 'tag', valueKey: 'vrchat', label: 'VRChat' },
             ],
-            fetch: async (reference) => ({
-                status: 'available',
-                snapshot: {
-                    reference,
-                    name: 'Admitted by tag',
-                    image: null,
-                    price: null,
-                    popularityCount: null,
-                    nsfw: false,
-                    category: null,
-                    metadata: {},
-                    publisherSourceId: null,
-                },
-            }),
+            fetch: async (ref) => ({ status: 'available', snapshot: snap(ref, 'Admitted by tag') }),
         }
-        const findProviderAdmissionRules = vi.fn(async () => [
-            { facetKey: 'tag', valueKey: 'vrchat', decision: 'allow' as const },
-        ])
         const observeProviderAdmissionOptions = vi.fn(async () => undefined)
-        const { completeSourceSync } = await run(provider, source(), {
-            findProviderAdmissionRules,
+        const admitted = await run(provider, source(), {
+            findProviderAdmissionRules: vi.fn(async () => [
+                { facetKey: 'tag', valueKey: 'vrchat', decision: 'allow' as const },
+            ]),
             observeProviderAdmissionOptions,
         })
-
         expect(observeProviderAdmissionOptions).toHaveBeenCalledWith(
             'test',
             [{ facetKey: 'category', valueKey: 'new', label: 'New category' }],
             expect.any(Date),
         )
-        expect(completeSourceSync).toHaveBeenCalledWith(
+        expect(admitted.completeSourceSync).toHaveBeenCalledWith(
             expect.objectContaining({ availability: 'available', successful: true }),
         )
 
-        const { completeSourceSync: rejectedSync } = await run(provider)
-        expect(rejectedSync).toHaveBeenCalledWith(
+        const rejected = await run(provider)
+        expect(rejected.completeSourceSync).toHaveBeenCalledWith(
             expect.objectContaining({
                 availability: 'policy_rejected',
                 snapshot: expect.objectContaining({ name: 'Admitted by tag' }),
                 successful: true,
             }),
         )
-    })
-
-    it('does not fail synchronization correctness when cache purge fails', async () => {
-        const repo = repository({ completeSourceSync: vi.fn(async () => 'catalog-item-1') })
-        const result = await syncCatalogSource({
-            sourceId: 'source-1',
-            leaseToken: 'lease-1',
-            repository: repo,
-            providers: new CatalogProviderRegistry([
-                {
-                    key: 'test',
-                    matchUrl: () => null,
-                    fetch: async () => ({ status: 'withdrawn', errorKind: 'provider-not-found' }),
-                },
-            ]),
-            cacheInvalidator: {
-                invalidate: async () => {
-                    throw new Error('cache unavailable')
-                },
-            },
-        })
-        expect(result.cacheInvalidationFailed).toBe(true)
-    })
-
-    it('does not fetch or invalidate a stale lease', async () => {
-        const markSyncStarted = vi.fn(async () => null)
-        const completeSourceSync = vi.fn(async () => null)
-        const repo = repository({ markSyncStarted, completeSourceSync })
-        const invalidate = vi.fn()
-        const result = await syncCatalogSource({
-            sourceId: 'source-1',
-            leaseToken: 'old',
-            repository: repo,
-            providers: new CatalogProviderRegistry([]),
-            cacheInvalidator: { invalidate },
-        })
-        expect(result.stale).toBe(true)
-        expect(markSyncStarted).toHaveBeenCalledWith('source-1', 'old', expect.any(Date))
-        expect(completeSourceSync).not.toHaveBeenCalled()
-        expect(invalidate).not.toHaveBeenCalled()
     })
 })

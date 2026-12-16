@@ -1,20 +1,11 @@
 <script lang="ts" setup>
 const open = defineModel<boolean>('open', { default: false })
-
-interface Props {
-    callbackURL?: string
-}
-const { callbackURL } = defineProps<Props>()
-
+const { callbackURL } = defineProps<{ callbackURL?: string }>()
 const route = useRoute()
 const localePath = useLocalePath()
-
-// ブラウザの戻るボタンでモーダルを閉じる
-const handlePopState = () => {
+useEventListener('popstate', () => {
     if (route.path === localePath({ path: '/login' })) open.value = false
-}
-
-useEventListener('popstate', handlePopState)
+})
 </script>
 
 <template>
@@ -26,7 +17,6 @@ useEventListener('popstate', handlePopState)
         }"
     >
         <slot />
-
         <template #content>
             <UButton
                 :aria-label="$t('close')"
@@ -35,7 +25,6 @@ useEventListener('popstate', handlePopState)
                 class="absolute top-4 right-4"
                 @click="open = false"
             />
-
             <UserLogin :callbackURL />
         </template>
     </UModal>

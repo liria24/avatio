@@ -1,7 +1,4 @@
-import { useManualRefHistory } from '@vueuse/core'
-import { shallowRef, watch, type Ref } from 'vue'
-
-import { copySetupPoints } from '#shared/utils/setupPoints'
+import type { Ref } from 'vue'
 
 export const useSetupPointHistory = (
     points: Readonly<Ref<SetupPoint[]>>,
@@ -25,15 +22,16 @@ export const useSetupPointHistory = (
         history.commit()
         update(copySetupPoints(next))
     }
-    const undo = () => {
-        if (!history.canUndo.value) return
-        history.undo()
+    const step = (can: Readonly<Ref<boolean>>, fn: () => void) => () => {
+        if (!can.value) return
+        fn()
         update(copySetupPoints(snapshot.value))
     }
-    const redo = () => {
-        if (!history.canRedo.value) return
-        history.redo()
-        update(copySetupPoints(snapshot.value))
+    return {
+        commit,
+        undo: step(history.canUndo, history.undo),
+        redo: step(history.canRedo, history.redo),
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
     }
-    return { commit, undo, redo, canUndo: history.canUndo, canRedo: history.canRedo }
 }

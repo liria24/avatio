@@ -1,75 +1,32 @@
 <script setup lang="ts">
 import type { CommandPaletteItem } from '@nuxt/ui'
 
-const emit = defineEmits<{
-    select: [user: Serialized<User>]
-}>()
-
-const open = defineModel<boolean>({
-    default: false,
-})
-
-const toast = useToast()
+const emit = defineEmits<{ select: [user: Serialized<User>] }>()
+const open = defineModel<boolean>({ default: false })
+const toast = useActionToast()
 const { t } = useI18n()
-
+const requestFetch = useRequestFetch()
 const searchTerm = ref('')
 
-const { data: users, status } = useFetch('/api/users', {
-    dedupe: 'defer',
-    default: () => [],
-    query: {
-        q: computed(() => searchTerm.value.trim() || undefined),
-        limit: 24,
-    },
-    getCachedData: (key, nuxtApp, ctx) =>
-        ctx.cause === 'refresh:manual'
-            ? undefined
-            : nuxtApp.payload.data[key] || nuxtApp.static.data[key],
-})
+const { state, setQuery, reload } = useAsyncOptions<Serialized<User>>(
+    async (query, { signal }) =>
+        requestFetch<Serialized<User>[]>('/api/users', {
+            query: { q: query.trim() || undefined, limit: 24 },
+            signal,
+        }),
+    { debounce: 300 },
+)
 
-const existingUsersGroup = computed(() => ({
-    id: 'existing-users',
-    label: t('commandPalette.userSearch.users'),
-    items: users.value.map((user, index) => ({
-        id: `existing-${index}`,
-        label: user.name,
-        avatar: { src: user.image || undefined },
-        onSelect: () => onSelect(user.username),
-    })) satisfies CommandPaletteItem[],
-}))
-
-const userFromIdGroup = computed(() => ({
-    id: 'user-from-id',
-    label: t('commandPalette.userSearch.addFromId'),
-    items: [
-        {
-            id: 'user-from-id-item',
-            label: searchTerm.value,
-            onSelect: () => onSelect(searchTerm.value),
-        },
-    ] satisfies CommandPaletteItem[],
-}))
-
-const groups = computed(() => {
-    const hasSearchTerm = searchTerm.value.trim().length > 0
-    const hasExistingUsers = existingUsersGroup.value.items.length > 0
-
-    if (hasSearchTerm) {
-        const result = []
-
-        result.push(userFromIdGroup.value)
-
-        if (hasExistingUsers) result.push(existingUsersGroup.value)
-
-        return result
-    }
-
-    return hasExistingUsers ? [existingUsersGroup.value] : []
-})
+watch(
+    open,
+    (isOpen) =>
+        isOpen && state.value.status === 'idle' && state.value.items.length === 0 && reload(),
+)
+watch(searchTerm, (next) => open.value && setQuery(next))
 
 const onSelect = async (username: string) => {
     try {
-        const user = await $fetch<Serialized<User>>(`/api/users/${username}`)
+        const user = await requestFetch<Serialized<User>>(`/api/users/${username}`)
         emit('select', {
             id: user.id,
             username: user.username,
@@ -83,16 +40,40 @@ const onSelect = async (username: string) => {
         searchTerm.value = ''
     } catch (error) {
         console.error('User not found:', error)
-        toast.add({
+        toast.error(t('commandPalette.userSearch.userNotFound'), {
             id: 'user-not-found',
-            icon: 'mingcute:close-line',
-            title: t('commandPalette.userSearch.userNotFound'),
             description: t('commandPalette.userSearch.userNotFoundDescription'),
-            color: 'error',
         })
-        return
     }
 }
+
+const groups = computed(() => {
+    const result = []
+    if (searchTerm.value.trim())
+        result.push({
+            id: 'user-from-id',
+            label: t('commandPalette.userSearch.addFromId'),
+            items: [
+                {
+                    id: 'user-from-id-item',
+                    label: searchTerm.value,
+                    onSelect: () => onSelect(searchTerm.value),
+                },
+            ] satisfies CommandPaletteItem[],
+        })
+    if (state.value.items.length)
+        result.push({
+            id: 'existing-users',
+            label: t('commandPalette.userSearch.users'),
+            items: state.value.items.map((user, index) => ({
+                id: `existing-${index}`,
+                label: user.name,
+                avatar: { src: user.image || undefined },
+                onSelect: () => onSelect(user.username),
+            })) satisfies CommandPaletteItem[],
+        })
+    return result
+})
 </script>
 
 <template>
@@ -101,12 +82,10 @@ const onSelect = async (username: string) => {
         v-model:search-term="searchTerm"
         virtualize
         selection-behavior="replace"
-        :loading="status === 'pending'"
+        :loading="state.status === 'loading'"
         :placeholder="$t('commandPalette.userSearch.placeholder')"
-        :groups="groups"
-        :ui="{
-            input: '[&>input]:text-sm',
-        }"
+        :groups
+        :ui="{ input: '[&>input]:text-sm' }"
         class="max-h-80"
     />
 </template>

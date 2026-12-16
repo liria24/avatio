@@ -1,25 +1,23 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
-interface Props {
+
+defineProps<{
     actions: DropdownMenuItem[][]
-    id: number
+    id: string
     isResolved: boolean
     createdAt: string | Date
     reporter: Pick<User, 'name' | 'image' | 'username'>
-}
-
-defineProps<Props>()
-const emit = defineEmits<{
-    resolve: [id: number, isResolved: boolean]
 }>()
-
+const emit = defineEmits<{ resolve: [id: string, isResolved: boolean] }>()
 const { locale } = useI18n()
 </script>
 
 <template>
     <div class="flex w-full flex-col gap-3 sm:flex-row sm:items-center">
         <div class="flex flex-wrap items-center gap-2">
-            <span class="text-muted text-lg leading-none font-light text-nowrap"> #{{ id }} </span>
+            <span class="text-muted text-lg leading-none font-light text-nowrap">
+                #{{ id.length > 10 ? id.slice(0, 8) : id }}
+            </span>
             <UBadge
                 :label="
                     isResolved ? $t('admin.reports.status.closed') : $t('admin.reports.status.open')
@@ -47,7 +45,6 @@ const { locale } = useI18n()
                     size="sm"
                 />
             </ULink>
-
             <UDropdownMenu :items="actions">
                 <UButton
                     :aria-label="$t('admin.reports.actions.label')"
@@ -57,7 +54,6 @@ const { locale } = useI18n()
                     size="sm"
                 />
             </UDropdownMenu>
-
             <UButton
                 loading-auto
                 :icon="isResolved ? 'mingcute:close-line' : 'mingcute:check-line'"

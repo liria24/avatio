@@ -44,7 +44,7 @@ if (process.argv[3] !== '--validated-env') {
     child.on('exit', (code, signal) => process.exit(signal ? 1 : (code ?? 1)))
 } else {
     getStageConfig(stage)
-    const result = validateSecrets(process.env)
+    const result = validateSecrets(process.env, stage)
     if (!result.success) {
         for (const issue of result.issues) console.error(`${issue.name}: ${issue.reason}`)
         process.exit(1)

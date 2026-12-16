@@ -1,15 +1,28 @@
 import { randomUUID } from 'node:crypto'
 
 import ja from '../../i18n/locales/ja-JP.json' with { type: 'json' }
-import { seedSetup, fixturePng } from '../helpers/seeds'
+import { seedSetup } from '../helpers/seeds'
 import {
     addCatalogItem,
-    authenticate,
+    btn,
+    clickBtn,
+    entries,
     expect,
+    expectDraftStatus,
+    getJson,
+    heading,
+    itemSearch,
     labels,
+    menuItem,
+    nameInput,
+    openAs,
     openDetails,
     openItems,
+    sessionUserId,
     test,
+    uploadComposeImages,
+    waitHydrated,
+    waitRes,
 } from './fixtures'
 
 test('login survives reload and logout revokes the browser session', async ({
@@ -18,34 +31,28 @@ test('login survives reload and logout revokes the browser session', async ({
     account,
 }) => {
     await goto('/en/login', { waitUntil: 'hydration' })
-    // No public runtime flag override: this catches a mismatch with the actual local auth server.
     await page.locator('input[type=email]').fill(account.email)
     await page.locator('input[type=password]').fill(account.password)
-    await page.getByRole('button', { name: labels.modal.login.local.login, exact: true }).click()
-    await expect
-        .poll(
-            async () => (await (await page.request.get('/api/auth/get-session')).json())?.user?.id,
-        )
-        .toBe(account.id)
+    await clickBtn(page, labels.modal.login.local.login)
+    await expect.poll(() => sessionUserId(page)).toBe(account.id)
     await expect(page).toHaveURL(`${new URL(page.url()).origin}/en`)
-    await expect(page.getByRole('button', { name: labels.header.userMenu })).toBeVisible()
+    const userMenu = page.getByRole('button', { name: labels.header.userMenu })
+    await expect(userMenu).toBeVisible()
     await page.reload()
-    await page.waitForFunction('window.useNuxtApp?.().isHydrating === false')
-    await page.getByRole('button', { name: labels.header.userMenu }).click()
-    // Logout reloads the document; inspect the session after that navigation finishes.
+    await waitHydrated(page)
+    await userMenu.click()
     const [logout] = await Promise.all([
-        page.waitForResponse(
-            (response) =>
-                response.url().endsWith('/api/auth/sign-out') &&
-                response.request().method() === 'POST',
+        waitRes(
+            page,
+            (r) => r.url().endsWith('/api/auth/sign-out') && r.request().method() === 'POST',
         ),
         page.waitForEvent('load'),
-        page.getByRole('menuitem', { name: labels.header.menu.logout, exact: true }).click(),
+        menuItem(page, labels.header.menu.logout).click(),
     ])
     expect(logout.status()).toBe(200)
-    await page.waitForFunction('window.useNuxtApp?.().isHydrating === false')
-    await expect(page.getByRole('button', { name: labels.header.userMenu })).toBeHidden()
-    expect(await (await page.request.get('/api/auth/get-session')).json()).toBeNull()
+    await waitHydrated(page)
+    await expect(userMenu).toBeHidden()
+    expect(await getJson(page, '/api/auth/get-session')).toBeNull()
 })
 
 test('compose saves, publishes once and edits the same Setup', async ({
@@ -55,49 +62,37 @@ test('compose saves, publishes once and edits the same Setup', async ({
     account,
     runtime,
 }) => {
-    await authenticate(context, account)
-    await goto('/en/setup/compose', { waitUntil: 'hydration' })
+    await openAs(context, goto, account)
     const title = `Publish ${randomUUID()}`
-    await page.getByRole('textbox', { name: labels.setup.compose.nameLabel }).fill(title)
+    await nameInput(page).fill(title)
     await openItems(page)
     const item = await addCatalogItem(page, runtime, `Catalog ${randomUUID()}`)
-    await expect(page.getByTestId('draft-status')).toHaveText(
-        labels.setup.compose.draftStatus.saved,
+    await expectDraftStatus(page, 'saved')
+    const created = waitRes(
+        page,
+        (r) => r.url().endsWith('/api/setups') && r.request().method() === 'POST',
     )
-    const createdResponse = page.waitForResponse(
-        (response) =>
-            response.url().endsWith('/api/setups') && response.request().method() === 'POST',
-    )
-    await page
-        .getByRole('button', { name: labels.setup.compose.publishButton, exact: true })
-        .click()
-    const response = await createdResponse
+    await clickBtn(page, labels.setup.compose.publishButton)
+    const response = await created
     expect(response.status()).toBe(200)
     const setup = (await response.json()) as { id: string }
-    await page
+    const viewLink = page
         .getByRole('dialog')
         .getByRole('link', { name: labels.modal.publishComplete.viewSetup, exact: true })
-        .click()
+    await viewLink.click()
     await expect(page).toHaveURL(new RegExp(`/en/${setup.id}$`))
-    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    await expect(heading(page, title)).toBeVisible()
     await goto(`/en/setup/compose?edit=${setup.id}`, { waitUntil: 'hydration' })
-    await page
-        .getByRole('textbox', { name: labels.setup.compose.nameLabel })
-        .fill(`${title} edited`)
-    const editedResponse = page.waitForResponse(
-        (response) =>
-            response.url().endsWith(`/api/setups/${setup.id}`) &&
-            response.request().method() === 'PUT',
+    await nameInput(page).fill(`${title} edited`)
+    const edited = waitRes(
+        page,
+        (r) => r.url().endsWith(`/api/setups/${setup.id}`) && r.request().method() === 'PUT',
     )
-    await page.getByRole('button', { name: labels.setup.compose.updateButton, exact: true }).click()
-    expect((await editedResponse).status()).toBe(200)
-    await page
-        .getByRole('dialog')
-        .getByRole('link', { name: labels.modal.publishComplete.viewSetup, exact: true })
-        .click()
-    await expect(page.getByRole('heading', { name: `${title} edited`, exact: true })).toBeVisible()
-    const persisted = await (await page.request.get(`/api/me/setups/${setup.id}`)).json()
-    expect(persisted).toMatchObject({
+    await clickBtn(page, labels.setup.compose.updateButton)
+    expect((await edited).status()).toBe(200)
+    await viewLink.click()
+    await expect(heading(page, `${title} edited`)).toBeVisible()
+    expect(await getJson(page, `/api/me/setups/${setup.id}`)).toMatchObject({
         id: setup.id,
         name: `${title} edited`,
         entries: [{ catalogItem: { id: item.id } }],
@@ -110,22 +105,18 @@ test('initial legal review accepts both documents and stays accepted after reloa
     context,
     runtime,
 }) => {
-    const account = await runtime.createUser({ initialLegal: true })
-    await authenticate(context, account)
-    await goto('/en', { waitUntil: 'hydration' })
+    await openAs(context, goto, await runtime.createUser({ initialLegal: true }), '/en')
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText(labels.modal.agreeTerms.initial.title)
-    await dialog.getByRole('button', { name: labels.modal.agreeTerms.agree, exact: true }).click()
+    await clickBtn(dialog, labels.modal.agreeTerms.agree)
     await expect(dialog).toBeHidden()
     await page.reload()
-    await expect(page.getByRole('dialog')).toBeHidden()
-    expect(
-        await (await page.request.get('/api/avatio/legal/status?locale=en')).json(),
-    ).toMatchObject({ needsAgreement: false })
+    await expect(dialog).toBeHidden()
+    expect(await getJson(page, '/api/avatio/legal/status?locale=en')).toMatchObject({
+        needsAgreement: false,
+    })
 })
 
-// Each locale is an independent direct entry, followed by its actual client link navigation.
-// This also verifies Japanese links instead of replacing a hydrated Japanese document via goto.
 for (const [locale, messages] of [
     ['ja', ja],
     ['en', labels],
@@ -140,9 +131,9 @@ for (const [locale, messages] of [
         expect(await direct.text()).toContain('Avatio')
         await goto(`${prefix}/faq`, { waitUntil: 'hydration' })
         await expect(page.locator('main')).toContainText('Avatio')
-        const response = await page.request.get(`/api/avatio/content/terms?locale=${locale}`)
-        expect(response.status()).toBe(200)
-        expect(await response.json()).toMatchObject({
+        const res = await page.request.get(`/api/avatio/content/terms?locale=${locale}`)
+        expect(res.status()).toBe(200)
+        expect(await res.json()).toMatchObject({
             locale: 'ja',
             requestedLocale: locale,
             isFallback: locale === 'en',
@@ -166,8 +157,7 @@ test('keyboard item reordering and removal preserve focus and mobile tab search'
     account,
     runtime,
 }) => {
-    await authenticate(context, account)
-    await goto('/en/setup/compose', { waitUntil: 'hydration' })
+    await openAs(context, goto, account)
     await openItems(page)
     const first = await addCatalogItem(page, runtime, `First ${randomUUID()}`)
     const second = await addCatalogItem(page, runtime, `Second ${randomUUID()}`)
@@ -176,25 +166,14 @@ test('keyboard item reordering and removal preserve focus and mobile tab search'
     })
     await reorder.focus()
     await page.keyboard.press('Enter')
-    await page.getByRole('menuitem', { name: labels.reorder.up, exact: true }).focus()
+    await menuItem(page, labels.reorder.up).focus()
     await page.keyboard.press('Enter')
     await expect(reorder).toBeFocused()
-    await expect(page.locator('[data-entry-id]').first()).toContainText(second.name)
-    const remove = page.getByRole('button', {
-        name: labels.dynamicFields.remove.replace('{name}', second.name),
-        exact: true,
-    })
-    await remove.focus()
+    await expect(entries(page).first()).toContainText(second.name)
+    await btn(page, labels.dynamicFields.remove.replace('{name}', second.name)).focus()
     await page.keyboard.press('Enter')
-    await expect(
-        page.getByRole('button', {
-            name: labels.dynamicFields.remove.replace('{name}', first.name),
-            exact: true,
-        }),
-    ).toBeFocused()
-    const search = page.getByRole('combobox', {
-        name: labels.commandPalette.itemSearch.placeholder,
-    })
+    await expect(btn(page, labels.dynamicFields.remove.replace('{name}', first.name))).toBeFocused()
+    const search = itemSearch(page)
     await search.fill('retained search')
     await openDetails(page)
     await openItems(page)
@@ -208,35 +187,27 @@ test('image upload renders, publishes and opens a keyboard-accessible gallery', 
     account,
     runtime,
 }) => {
-    await authenticate(context, account)
-    await goto('/en/setup/compose', { waitUntil: 'hydration' })
+    await openAs(context, goto, account)
     const title = `Image ${randomUUID()}`
-    await page.getByRole('textbox', { name: labels.setup.compose.nameLabel }).fill(title)
-    const chooser = page.waitForEvent('filechooser')
-    await page.getByRole('button', { name: labels.setup.compose.images.add, exact: true }).click()
-    await (
-        await chooser
-    ).setFiles({ name: 'fixture.png', mimeType: 'image/png', buffer: fixturePng() })
+    await nameInput(page).fill(title)
+    await uploadComposeImages(page)
     await expect(
         page.getByRole('img', { name: `${labels.setup.compose.images.preview} 1`, exact: true }),
     ).toBeVisible()
     await openItems(page)
     await addCatalogItem(page, runtime, `Image item ${randomUUID()}`)
-    const publish = page.getByRole('button', {
-        name: labels.setup.compose.publishButton,
-        exact: true,
-    })
+    const publish = btn(page, labels.setup.compose.publishButton)
     await expect(publish).toBeInViewport({ ratio: 1 })
     await publish.click()
     await page
         .getByRole('dialog')
         .getByRole('link', { name: labels.modal.publishComplete.viewSetup, exact: true })
         .click()
-    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
-    const trigger = page.getByRole('button', {
-        name: labels.imageViewer.open.replace('{name}', title).replace('{index}', '1'),
-        exact: true,
-    })
+    await expect(heading(page, title)).toBeVisible()
+    const trigger = btn(
+        page,
+        labels.imageViewer.open.replace('{name}', title).replace('{index}', '1'),
+    )
     await trigger.focus()
     await page.keyboard.press('Enter')
     await expect(
@@ -255,24 +226,20 @@ test('private Setup remains visible only to its owner in a browser', async ({
     browser,
 }) => {
     const setup = await seedSetup(runtime, account, { public: false })
-    await authenticate(context, account)
-    await goto(`/en/${setup.id}`, { waitUntil: 'hydration' })
-    await expect(page.getByRole('heading', { name: 'Fixture Setup', exact: true })).toBeVisible()
-    const anonymous = await browser.newContext({ serviceWorkers: 'block' })
+    await openAs(context, goto, account, `/en/${setup.id}`)
+    await expect(heading(page, 'Fixture Setup')).toBeVisible()
+    const anon = await browser.newContext({ serviceWorkers: 'block' })
     try {
-        await anonymous.route('**/*', (route) =>
-            ['localhost', '127.0.0.1'].includes(new URL(route.request().url()).hostname)
-                ? route.continue()
-                : route.abort(),
+        await anon.route('**/*', (r) =>
+            ['localhost', '127.0.0.1'].includes(new URL(r.request().url()).hostname)
+                ? r.continue()
+                : r.abort(),
         )
-        const page = await anonymous.newPage()
-        const response = await page.goto(`${runtime.origin}/en/${setup.id}`)
-        expect(response?.status()).toBe(404)
-        await expect(page.getByRole('heading', { name: 'Fixture Setup', exact: true })).toHaveCount(
-            0,
-        )
+        const anonPage = await anon.newPage()
+        expect((await anonPage.goto(`${runtime.origin}/en/${setup.id}`))?.status()).toBe(404)
+        await expect(heading(anonPage, 'Fixture Setup')).toHaveCount(0)
     } finally {
-        await anonymous.close()
+        await anon.close()
     }
 })
 
@@ -282,8 +249,7 @@ test('admin report tabs activate only when selected with the keyboard', async ({
     context,
     runtime,
 }) => {
-    await authenticate(context, runtime.admin)
-    await goto('/en/admin/reports', { waitUntil: 'hydration' })
+    await openAs(context, goto, runtime.admin, '/en/admin/reports')
     const tabs = page.getByRole('tab')
     await expect(tabs).toHaveCount(3)
     await tabs.nth(0).focus()

@@ -1,15 +1,14 @@
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vite-plus/test'
 
 import ContentPage from '~/components/content/pageRenderer.vue'
 
 const { ogImageMock } = vi.hoisted(() => ({ ogImageMock: vi.fn() }))
-
 mockNuxtImport(
     'useAvatioContent',
     () => () => Promise.resolve({ data: ref(null), error: ref(null) }),
 )
-mockNuxtImport('useOgImage', () => ogImageMock)
+mockNuxtImport('defineOgImage', () => ogImageMock)
 
 describe('content page', () => {
     it('throws before generating an OG image when content is missing', async () => {

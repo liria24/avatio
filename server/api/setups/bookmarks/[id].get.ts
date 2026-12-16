@@ -1,8 +1,6 @@
 import { z } from 'zod'
 
-const params = z.object({
-    id: z.string(),
-})
+const params = z.object({ id: z.string() })
 
 export default authedSessionEventHandler(
     async ({ session, db }) => {
@@ -19,7 +17,6 @@ export default authedSessionEventHandler(
             },
             columns: { id: true },
         })
-
         return { bookmarked: Boolean(bookmark) }
     },
     { rejectBannedUser: true },

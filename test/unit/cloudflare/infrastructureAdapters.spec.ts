@@ -6,27 +6,23 @@ import { getFileStorage } from '../../../server/utils/infrastructure'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Cloudflare infrastructure adapters', () => {
-    it('keeps root composition fail-closed when Flagship is absent or unavailable', async () => {
+    it('fails closed for Flagship maintenance/itemPoints flags and maps semantic names', async () => {
         vi.stubGlobal('__env__', {})
         await expect(getMaintenanceFlag()).resolves.toBe(false)
         vi.stubGlobal('__env__', {
             FLAGS: { getBooleanValue: vi.fn().mockRejectedValue(new Error('unavailable')) },
         })
         await expect(getMaintenanceFlag()).resolves.toBe(false)
-    })
-    it('maps semantic flags and fails closed', async () => {
+
         const getBooleanValue = vi.fn(async () => true)
         const flags = new CloudflareFeatureFlags({ getBooleanValue })
-
         await expect(flags.isEnabled('maintenance')).resolves.toBe(true)
         expect(getBooleanValue).toHaveBeenNthCalledWith(1, 'is-maintenance', false)
         await expect(flags.isEnabled('itemPoints')).resolves.toBe(true)
         expect(getBooleanValue).toHaveBeenNthCalledWith(2, 'item-points', false)
 
         const unavailable = new CloudflareFeatureFlags({
-            getBooleanValue: vi.fn(async () => {
-                throw new Error('unavailable')
-            }),
+            getBooleanValue: vi.fn(async () => Promise.reject(new Error('unavailable'))),
         })
         await expect(unavailable.isEnabled('maintenance')).resolves.toBe(false)
         await expect(unavailable.isEnabled('itemPoints')).resolves.toBe(false)
@@ -47,10 +43,8 @@ describe('Cloudflare infrastructure adapters', () => {
                     }),
             ),
         )
-        const storage = getFileStorage()
-
         await expect(
-            storage.importFromUrl({
+            getFileStorage().importFromUrl({
                 sourceUrl: 'https://source.example.com/avatar',
                 destinationKey: 'avatar/user image.jpg',
             }),

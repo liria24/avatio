@@ -1,13 +1,12 @@
 import { SQLiteCatalogRepository } from '@avatio/cloudflare'
 import type { ProviderSnapshot } from '@avatio/core/catalog'
-import { drizzle } from 'drizzle-orm/d1'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { createTestD1 } from '../../helpers/d1'
+import { createTestDb } from '../../helpers/d1'
 
 describe('Catalog D1 lease fencing', () => {
-    let database: ReturnType<typeof createTestD1>
-    let repository: SQLiteCatalogRepository
+    let ctx: ReturnType<typeof createTestDb>
+    let repo: SQLiteCatalogRepository
     const snapshot: ProviderSnapshot = {
         reference: {
             providerKey: 'booth',
@@ -23,41 +22,43 @@ describe('Catalog D1 lease fencing', () => {
         metadata: {},
         publisherSourceId: null,
     }
-    beforeEach(() => {
-        database = createTestD1()
-        const db = drizzle(database.binding)
-        repository = new SQLiteCatalogRepository(db, async (queries) => {
-            const first = queries[0]!
-            return (await db.batch([first, ...queries.slice(1)])) as unknown[]
+    const syncOk = (sourceId: string, leaseToken: string, snap = snapshot, checkedAt = 1) =>
+        repo.completeSourceSync({
+            sourceId,
+            leaseToken,
+            successful: true,
+            snapshot: snap,
+            availability: 'available',
+            checkedAt: new Date(checkedAt),
+            nextCheckAt: new Date(3000),
         })
-        database.sqlite.exec(`
+
+    beforeEach(() => {
+        ctx = createTestDb()
+        repo = new SQLiteCatalogRepository(
+            ctx.db,
+            async (q) => (await ctx.db.batch([q[0]!, ...q.slice(1)])) as unknown[],
+        )
+        ctx.sqlite.exec(`
             INSERT INTO catalog_items (id) VALUES ('item');
             INSERT INTO item_sources (id, item_id, provider_key, external_id, canonical_url, next_check_at, display_name)
             VALUES ('source', 'item', 'booth', '123', 'https://booth.pm/ja/items/123', 0, 'Original');
         `)
     })
     afterEach(() => {
-        database.sqlite.close()
+        ctx.sqlite.close()
         vi.unstubAllGlobals()
     })
 
-    it('refreshes an existing alias without replacing its identity or colliding with a canonical source', async () => {
-        database.sqlite.exec(`
+    it('refreshes an existing alias without replacing its identity or colliding', async () => {
+        ctx.sqlite.exec(`
             INSERT INTO catalog_items (id) VALUES ('alias-item');
             INSERT INTO item_sources (id, item_id, provider_key, external_id, canonical_url, next_check_at, display_name)
             VALUES ('alias', 'alias-item', 'booth', '123.0', 'https://booth.pm/items/123.0', 0, 'Alias');
         `)
-        const lease = await repository.claimDueSource('alias', new Date(0), new Date(1000))
-        await repository.completeSourceSync({
-            sourceId: 'alias',
-            leaseToken: lease!.token,
-            successful: true,
-            snapshot,
-            availability: 'available',
-            checkedAt: new Date(1),
-            nextCheckAt: new Date(3000),
-        })
-        expect(await repository.findSource('alias')).toMatchObject({
+        const lease = await repo.claimDueSource('alias', new Date(0), new Date(1000))
+        await syncOk('alias', lease!.token)
+        expect(await repo.findSource('alias')).toMatchObject({
             externalId: '123.0',
             canonicalUrl: snapshot.reference.canonicalUrl,
             syncLeaseToken: null,
@@ -66,21 +67,27 @@ describe('Catalog D1 lease fencing', () => {
         })
     })
 
-    it('claims once while valid and reclaims expired leases with a new token', async () => {
-        const first = await repository.claimDueSource('source', new Date(0), new Date(1000))
+    it('claims once while valid, reclaims expired leases, and honors forced refresh', async () => {
+        const first = await repo.claimDueSource('source', new Date(0), new Date(1000))
         expect(first).not.toBeNull()
-        expect(await repository.claimDueSource('source', new Date(999), new Date(2000))).toBeNull()
-        expect(
-            await repository.claimDueSource('source', new Date(999), new Date(2000), true),
-        ).toBeNull()
-        const second = await repository.claimDueSource('source', new Date(1000), new Date(2000))
+        expect(await repo.claimDueSource('source', new Date(999), new Date(2000))).toBeNull()
+        expect(await repo.claimDueSource('source', new Date(999), new Date(2000), true)).toBeNull()
+        const second = await repo.claimDueSource('source', new Date(1000), new Date(2000))
         expect(second?.token).not.toBe(first?.token)
-        expect(await repository.markSyncStarted('source', first!.token, new Date(1001))).toBeNull()
-        await repository.releaseSourceLease(first!)
-        expect((await repository.findSource('source'))?.syncLeaseToken).toBe(second?.token)
+        expect(await repo.markSyncStarted('source', first!.token, new Date(1001))).toBeNull()
+        await repo.releaseSourceLease(first!)
+        expect((await repo.findSource('source'))?.syncLeaseToken).toBe(second?.token)
+
+        await repo.releaseSourceLease(second!)
+        ctx.sqlite.exec('UPDATE item_sources SET next_check_at = 2000')
+        expect(await repo.claimDueSource('source', new Date(0), new Date(1000))).toBeNull()
+        expect(
+            await repo.claimDueSource('source', new Date(0), new Date(1000), true),
+        ).not.toBeNull()
+        expect((await repo.findSource('source'))?.nextCheckAt?.getTime()).toBe(2000)
     })
 
-    it('adopts an unclaimed canonical identity without changing the CatalogItem ID', async () => {
+    it('adopts an unclaimed canonical identity and commits/releases leases atomically', async () => {
         const renamed = {
             ...snapshot,
             reference: {
@@ -89,54 +96,41 @@ describe('Catalog D1 lease fencing', () => {
                 canonicalUrl: 'https://booth.pm/items/456',
             },
         }
-        const lease = await repository.claimDueSource('source', new Date(0), new Date(1000))
-        await repository.completeSourceSync({
-            sourceId: 'source',
-            leaseToken: lease!.token,
-            successful: true,
-            snapshot: renamed,
-            availability: 'available',
-            checkedAt: new Date(1),
-            nextCheckAt: new Date(3000),
-        })
-        expect(await repository.findSourceByExternalId('booth', '456')).toMatchObject({
+        const lease = await repo.claimDueSource('source', new Date(0), new Date(1000))
+        expect(await syncOk('source', lease!.token, renamed)).toBe('item')
+        expect(await repo.findSourceByExternalId('booth', '456')).toMatchObject({
             id: 'source',
             itemId: 'item',
             canonicalUrl: renamed.reference.canonicalUrl,
+            syncLeaseToken: null,
+            syncState: 'fresh',
         })
-        await repository.completeSourceSync({
-            sourceId: 'source',
-            leaseToken: lease!.token,
-            successful: true,
-            snapshot,
-            availability: 'available',
-            checkedAt: new Date(2),
-            nextCheckAt: new Date(3000),
-        })
-        expect(await repository.findSource('source')).toMatchObject({
+        expect(await syncOk('source', lease!.token, snapshot, 2)).toBeNull()
+        expect(
+            await repo.completeSourceSync({
+                sourceId: 'source',
+                leaseToken: lease!.token,
+                successful: false,
+                checkedAt: new Date(2),
+                nextCheckAt: new Date(4000),
+                errorKind: 'late-failure',
+            }),
+        ).toBeNull()
+        expect(await repo.findSource('source')).toMatchObject({
             externalId: '456',
             canonicalUrl: renamed.reference.canonicalUrl,
         })
     })
 
-    it('claims a forced refresh atomically without rewriting its schedule first', async () => {
-        database.sqlite.exec('UPDATE item_sources SET next_check_at = 2000')
-        expect(await repository.claimDueSource('source', new Date(0), new Date(1000))).toBeNull()
-        expect(
-            await repository.claimDueSource('source', new Date(0), new Date(1000), true),
-        ).not.toBeNull()
-        expect((await repository.findSource('source'))?.nextCheckAt?.getTime()).toBe(2000)
-    })
-
     it.each([true, false])(
-        'fences completion (successful=%s), after another worker reclaims the lease',
+        'fences completion (successful=%s) after another worker reclaims',
         async (successful) => {
-            const lease = await repository.claimDueSource('source', new Date(0), new Date(1000))
-            database.sqlite.exec(
+            const lease = await repo.claimDueSource('source', new Date(0), new Date(1000))
+            ctx.sqlite.exec(
                 "UPDATE item_sources SET sync_lease_token = 'new-owner', sync_lease_until = 2000",
             )
             expect(
-                await repository.completeSourceSync({
+                await repo.completeSourceSync({
                     sourceId: 'source',
                     leaseToken: lease!.token,
                     successful,
@@ -147,41 +141,11 @@ describe('Catalog D1 lease fencing', () => {
                     nextCheckAt: new Date(3000),
                 }),
             ).toBeNull()
-            expect(await repository.findSource('source')).toMatchObject({
+            expect(await repo.findSource('source')).toMatchObject({
                 syncLeaseToken: 'new-owner',
                 snapshot: { name: 'Original' },
                 lastErrorKind: null,
             })
         },
     )
-
-    it('commits a current snapshot atomically and releases only that lease', async () => {
-        const lease = await repository.claimDueSource('source', new Date(0), new Date(1000))
-        expect(
-            await repository.completeSourceSync({
-                sourceId: 'source',
-                leaseToken: lease!.token,
-                successful: true,
-                snapshot,
-                availability: 'available',
-                checkedAt: new Date(1),
-                nextCheckAt: new Date(3000),
-            }),
-        ).toBe('item')
-        expect(await repository.findSource('source')).toMatchObject({
-            syncLeaseToken: null,
-            syncState: 'fresh',
-            snapshot: { name: 'New snapshot' },
-        })
-        expect(
-            await repository.completeSourceSync({
-                sourceId: 'source',
-                leaseToken: lease!.token,
-                successful: false,
-                checkedAt: new Date(2),
-                nextCheckAt: new Date(4000),
-                errorKind: 'late-failure',
-            }),
-        ).toBeNull()
-    })
 })

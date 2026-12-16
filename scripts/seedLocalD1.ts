@@ -25,7 +25,10 @@ const identifier = (name: string) => {
     return `"${name}"`
 }
 const appTable = (name: string) =>
-    !name.startsWith('_') && !name.startsWith('sqlite_') && name !== 'd1_migrations'
+    !name.startsWith('_') &&
+    !name.startsWith('sqlite_') &&
+    !name.startsWith('catalog_items_fts') &&
+    name !== 'd1_migrations'
 
 // Only the official D1 binding/CLI touches persistence; SQLite reads the exported snapshot in memory.
 export const seedLocalD1Snapshot = async (rootDirectory: string, dumpPath: string) => {
@@ -147,11 +150,13 @@ export const seedLocalD1Snapshot = async (rootDirectory: string, dumpPath: strin
         proxy = undefined
         await requireLocalDevelopmentPort()
         const target = getLocalD1Paths(resolve(rootDirectory)).persistencePath
+        const targetParent = resolve(rootDirectory, '.wrangler')
+        await mkdir(targetParent, { recursive: true })
         const backup = join(parent, `d1-before-seed-${Date.now()}`)
         if (
-            dirname(target) !== parent ||
+            dirname(target) !== targetParent ||
             dirname(backup) !== parent ||
-            dirname(paths.persistencePath) !== join(staging, '.data')
+            dirname(paths.persistencePath) !== join(staging, '.wrangler')
         )
             throw new Error('Unsafe local D1 replacement path.')
         let retained = false

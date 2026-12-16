@@ -9,6 +9,7 @@ export default defineConfig({
     includeLocked: true,
     ignorePaths: ['**/node_modules/**', '**/.data/**', '**/.output/**'],
     ignoreOtherWorkspaces: true,
+    exclude: ['typescript@7'],
     depFields: {
         overrides: false,
     },

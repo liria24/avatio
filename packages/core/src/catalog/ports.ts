@@ -25,6 +25,7 @@ export interface ProviderAdmissionFacet {
 
 export interface ProviderAdmissionDefinition {
     match: ProviderAdmissionMatch
+    defaultDecision?: ProviderAdmissionDecision
     facets: readonly ProviderAdmissionFacet[]
 }
 
@@ -139,4 +140,5 @@ export interface CatalogSyncMessage {
 
 export interface CatalogSyncQueue {
     enqueue(message: CatalogSyncMessage): Promise<void>
+    enqueueBatch?(messages: readonly CatalogSyncMessage[]): Promise<void>
 }

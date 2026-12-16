@@ -1,21 +1,11 @@
 export const useNotificationAttributes = (type: NotificationType, payload: NotificationPayload) => {
     const { t, locale } = useI18n()
     const setupPath = useSetupPath()
-
-    type Labels = Record<
+    const labels: Record<
         NotificationType,
-        {
-            title: string
-            message?: string
-            actionLabel?: string
-        }
-    >
-    type Hrefs = Partial<Record<NotificationType, { href: string }>>
-
-    const labels: Labels = {
-        system_announcement: {
-            title: payload.content || '',
-        },
+        { title: string; message?: string; actionLabel?: string }
+    > = {
+        system_announcement: { title: payload.content || '' },
         user_badge_granted: {
             title: t('notifications.types.user_badge_granted.title'),
             message: payload.content,
@@ -27,12 +17,8 @@ export const useNotificationAttributes = (type: NotificationType, payload: Notif
         user_role_changed: {
             title: t('notifications.types.user_role_changed.title', { role: payload.content }),
         },
-        user_banned: {
-            title: t('notifications.types.user_banned.title'),
-        },
-        user_unbanned: {
-            title: t('notifications.types.user_unbanned.title'),
-        },
+        user_banned: { title: t('notifications.types.user_banned.title') },
+        user_unbanned: { title: t('notifications.types.user_unbanned.title') },
         user_followed: {
             title: t('notifications.types.user_followed.title', { name: payload.user?.name }),
         },
@@ -41,21 +27,11 @@ export const useNotificationAttributes = (type: NotificationType, payload: Notif
             message: payload.setup?.name,
         },
     }
-
-    const href: Hrefs = {
-        setup_coauthor_added: {
-            href: payload.setup?.id ? setupPath(payload.setup.id) : '',
-        },
-        user_followed: {
-            href: `/@${payload.user?.username}`,
-        },
-        setup_created: {
-            href: payload.setup?.id ? setupPath(payload.setup.id) : '',
-        },
+    const setupHref = payload.setup?.id ? setupPath(payload.setup.id) : ''
+    const href: Partial<Record<NotificationType, string>> = {
+        setup_coauthor_added: setupHref,
+        user_followed: `/@${payload.user?.username}`,
+        setup_created: setupHref,
     }
-
-    return {
-        labels: payload.customTranslations?.[locale.value] || labels[type],
-        href: href[type]?.href,
-    }
+    return { labels: payload.customTranslations?.[locale.value] || labels[type], href: href[type] }
 }

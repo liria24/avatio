@@ -3,7 +3,7 @@ import { EmptyFilter } from 'drizzle-orm/relations'
 import { z } from 'zod'
 
 const querySchema = z.object({
-    limit: z.coerce.number().min(1).max(API_LIMIT_MAX).optional(),
+    limit: z.coerce.number().min(1).max(API_LIMIT_MAX).optional().default(API_LIMIT_MAX),
     offset: z.coerce.number().min(0).optional(),
     sortBy: z.enum(['createdAt', 'username', 'name']).optional().default('createdAt'),
     sortDirection: z.enum(['asc', 'desc']).optional().default('desc'),
@@ -14,68 +14,38 @@ const querySchema = z.object({
     banned: z.stringbool().optional(),
 })
 
-export default promiseEventHandler(async ({ db, event }) => {
-    await requireAdminSession(event)
-    const {
-        limit,
-        offset,
-        sortBy,
-        sortDirection,
-        searchField,
-        searchOperator,
-        searchValue,
-        role,
-        banned,
-    } = await validateQuery(querySchema)
+const countIdRelation = {
+    extras: { count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)` },
+    columns: { id: true as const },
+}
 
-    const result = await db.query.users.findMany({
-        limit,
-        offset,
-        orderBy: {
-            [sortBy]: sortDirection,
-        },
+export default adminEventHandler(async ({ db }) => {
+    const q = await validateQuery(querySchema)
+    return db.query.users.findMany({
+        limit: q.limit,
+        offset: q.offset,
+        orderBy: { [q.sortBy]: q.sortDirection },
         where: {
-            RAW: (table) =>
-                searchValue
-                    ? searchText(table[searchField ?? 'name'], searchValue, searchOperator)
+            RAW: (t) =>
+                q.searchValue
+                    ? searchText(t[q.searchField ?? 'name'], q.searchValue, q.searchOperator)
                     : EmptyFilter,
             role:
-                role === 'user'
+                q.role === 'user'
                     ? { OR: [{ isNull: true }, { eq: 'user' }] }
-                    : role === 'admin'
+                    : q.role === 'admin'
                       ? { eq: 'admin' }
                       : EmptyFilter,
-            banned: banned
+            banned: q.banned
                 ? { eq: true }
-                : banned === false
+                : q.banned === false
                   ? { OR: [{ isNull: true }, { eq: false }] }
                   : EmptyFilter,
         },
         with: {
-            badges: {
-                columns: {
-                    badge: true,
-                    createdAt: true,
-                },
-            },
-            publisherSourceOwnerships: {
-                extras: {
-                    count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)`,
-                },
-                columns: {
-                    id: true,
-                },
-            },
-            setups: {
-                extras: {
-                    count: sql<number>`CAST(COUNT(*) OVER() AS INTEGER)`,
-                },
-                columns: {
-                    id: true,
-                },
-            },
+            badges: { columns: { badge: true, createdAt: true } },
+            publisherSourceOwnerships: countIdRelation,
+            setups: countIdRelation,
         },
     })
-
-    return result
 })

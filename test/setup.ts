@@ -1,12 +1,8 @@
 import { useServerFiles } from 'nuxt-files-sdk/runtime'
 
+import { sendAdminDiscordMessage } from '../layers/admin/server/utils/discord'
 import { requireAdminSession } from '../layers/admin/server/utils/session'
-import {
-    createBackgroundScope,
-    createRequestScope,
-    getRequestScope,
-    requireRequestScope,
-} from '../server/utils/composition'
+import createAuditLog from '../server/utils/createAuditLog'
 import { searchText } from '../server/utils/database'
 import { sanitizeEmailHtml } from '../server/utils/email/sanitizeHtml'
 import { serverError } from '../server/utils/error'
@@ -26,26 +22,28 @@ import { authAdditionalFields } from '../shared/utils/authAdditionalFields'
 import { hasBetterAuthSessionCookie } from '../shared/utils/authCookie'
 import * as constants from '../shared/utils/constants'
 import { prefixedI18nLocales } from '../shared/utils/i18nRouting'
+import { httpUrlSchema, isSafeHttpUrl, isSafeInternalRedirect } from '../shared/utils/url'
 
 Object.assign(globalThis, constants, {
     assertSessionNotBanned,
     authAdditionalFields,
-    createBackgroundScope,
+    createAuditLog,
     createCacheInvalidator,
     createPagination,
-    createRequestScope,
     getCacheInvalidator,
     getFeatureFlags,
-    getRequestScope,
     getRuntimeEnv,
     getRuntimeEnvString,
     getRuntimeStageConfig,
     hasBetterAuthSessionCookie,
+    httpUrlSchema,
+    isSafeHttpUrl,
+    isSafeInternalRedirect,
     prefixedI18nLocales,
     requireAdminSession,
-    requireRequestScope,
     sanitizeEmailHtml,
     searchText,
+    sendAdminDiscordMessage,
     serverError,
     useServerFiles,
 })

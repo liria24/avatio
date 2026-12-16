@@ -11,7 +11,6 @@ const query = z.object({
 
 export default promiseEventHandler(async ({ event, db }) => {
     const { limit } = await validateQuery(query)
-
     const result = await queryCatalogItems(db, {
         limit,
         publicAvatars: true,

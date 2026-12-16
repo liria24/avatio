@@ -1,8 +1,5 @@
 <script setup lang="ts">
-defineProps<{
-    labels: string[]
-    comment?: string | null
-}>()
+defineProps<{ labels: string[]; comment?: string | null }>()
 </script>
 
 <template>
@@ -16,7 +13,6 @@ defineProps<{
                 class="rounded-full px-2"
             />
         </div>
-
         <p
             v-if="comment?.length"
             class="text-toned ring-muted w-full rounded-xl px-3 py-1.5 text-sm break-words whitespace-pre-wrap ring-1"

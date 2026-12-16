@@ -1,28 +1,11 @@
 <script lang="ts" setup>
-const { getSummary } = useAdmin()
-const { data: summary } = await getSummary()
-
+const { data: summary } = await useAdmin().getSummary()
 const stats = ref([
-    {
-        title: 'Total Items',
-        value: summary.value?.itemCount || 0,
-        to: '/admin/items',
-    },
-    {
-        title: 'Feedbacks',
-        value: summary.value?.feedbackOpenCount || 0,
-        to: '/admin/feedbacks',
-    },
-    {
-        title: 'Reports',
-        value: summary.value?.reportOpenCount || 0,
-        to: '/admin/reports',
-    },
+    { title: 'Total Items', value: summary.value?.itemCount || 0, to: '/admin/items' },
+    { title: 'Feedbacks', value: summary.value?.feedbackOpenCount || 0, to: '/admin/feedbacks' },
+    { title: 'Reports', value: summary.value?.reportOpenCount || 0, to: '/admin/reports' },
 ])
-
-useSeo({
-    title: 'Admin Console',
-})
+useSeo({ title: 'Admin Console' })
 </script>
 
 <template>
@@ -41,13 +24,10 @@ useSeo({
                 />
             </div>
         </template>
-
         <template #body>
             <AdminInsights />
-
             <div class="flex flex-col gap-4">
                 <h2 class="text-toned font-mono leading-none font-bold">Stats</h2>
-
                 <UPageGrid class="gap-2 sm:gap-4 lg:grid-cols-4">
                     <UPageCard
                         v-for="(stat, index) in stats"
@@ -55,6 +35,7 @@ useSeo({
                         :title="stat.title"
                         :to="stat.to"
                         variant="soft"
+                        class="rounded-lg"
                         :ui="{
                             container: 'gap-y-1.5',
                             wrapper: 'items-start',
@@ -62,11 +43,10 @@ useSeo({
                                 'p-2.5 rounded-full bg-primary/10 ring ring-inset ring-primary/25 flex-col',
                             title: 'font-normal text-muted text-xs uppercase',
                         }"
-                        class="rounded-lg"
                     >
-                        <span class="text-highlighted ml-auto text-2xl font-semibold">
-                            {{ stat.value }}
-                        </span>
+                        <span class="text-highlighted ml-auto text-2xl font-semibold">{{
+                            stat.value
+                        }}</span>
                     </UPageCard>
                 </UPageGrid>
             </div>

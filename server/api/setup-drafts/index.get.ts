@@ -23,15 +23,9 @@ export default authedSessionEventHandler<SetupDraftSummary[]>(
             orderBy: { updatedAt: 'desc' },
             limit: MAX_SETUP_DRAFTS,
         })
-
         return drafts.map(({ content, ...draft }) => {
-            const parsed = setupDraftContentSchema.parse(content)
-            return {
-                ...draft,
-                name: parsed.name,
-                description: parsed.description,
-                itemCount: parsed.items.length,
-            }
+            const { name, description, items } = setupDraftContentSchema.parse(content)
+            return { ...draft, name, description, itemCount: items.length }
         })
     },
     { rejectBannedUser: true },

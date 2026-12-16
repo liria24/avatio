@@ -1,12 +1,16 @@
 import { createGithubContentSource } from '@avatio/nuxt/runtime/server/content/github'
 import { createAvatioContentService } from '@avatio/nuxt/runtime/server/content/service'
-import type { H3Event } from '@nuxt/nitro-server/h3'
+import type { KVNamespace } from '@cloudflare/workers-types'
+import type { H3Event } from 'nitro/h3'
 import kvDriver from 'unstorage/drivers/cloudflare-kv-binding'
 import { getContentCachePrefix, getStageConfig } from '~~/config/environment'
 
 import { contentConfig } from '#avatio/content-config'
 
+type ContentService = ReturnType<typeof createAvatioContentService>
+
 const log = logger('authoredContent')
+const serviceCache = new WeakMap<KVNamespace, ContentService>()
 
 export const getContentService = async (event?: H3Event) => {
     if (import.meta.dev) {
@@ -21,18 +25,19 @@ export const getContentService = async (event?: H3Event) => {
     const env = getRuntimeEnv(event)
     if (!env.CONTENT_CACHE || !env.STAGE)
         throw createError({ statusCode: 503, message: 'Content configuration is unavailable.' })
-    const config = getStageConfig(env.STAGE).content
-    return createAvatioContentService({
-        ...createGithubContentSource(config),
+    const kv = env.CONTENT_CACHE as KVNamespace
+    const cached = serviceCache.get(kv)
+    if (cached) return cached
+    const service = createAvatioContentService({
+        ...createGithubContentSource(getStageConfig(env.STAGE).content),
         ...contentConfig,
         cache: {
-            driver: kvDriver({
-                binding: env.CONTENT_CACHE,
-                base: getContentCachePrefix(env.STAGE),
-            }),
+            driver: kvDriver({ binding: kv, base: getContentCachePrefix(env.STAGE) }),
             ttl: 300_000,
             swr: false,
         },
         logger: log,
     })
+    serviceCache.set(kv, service)
+    return service
 }

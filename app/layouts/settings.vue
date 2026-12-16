@@ -1,45 +1,42 @@
 <script setup lang="ts">
-interface Props {
-    title: string
-}
-const { title } = defineProps<Props>()
-
+const { title } = defineProps<{ title: string }>()
+const { t } = useI18n()
+const localePath = useLocalePath()
 const openSidebar = ref(true)
+const navItems = computed(() => [
+    [
+        {
+            to: localePath({ path: '/settings' }),
+            label: t('settings.general.title'),
+            icon: 'mingcute:settings-1-fill',
+        },
+        {
+            to: localePath({ path: '/settings/publishers' }),
+            label: t('settings.publisher.title'),
+            icon: 'mingcute:shop-fill',
+        },
+        {
+            to: localePath({ path: '/settings/account' }),
+            label: t('settings.account.title'),
+            icon: 'mingcute:safe-lock-fill',
+        },
+    ],
+])
 </script>
 
 <template>
     <div class="flex w-full flex-1 gap-6">
         <USidebar
             v-model:open="openSidebar"
-            :ui="{
-                header: 'lg:min-h-fit lg:pb-4',
-                container: 'h-full relative w-full border-0',
-            }"
+            :ui="{ header: 'lg:min-h-fit lg:pb-4', container: 'h-full relative w-full border-0' }"
         >
-            <template #header>
-                <h1 class="text-xl leading-none font-bold">{{ $t('settings.title') }}</h1>
-            </template>
-
+            <template #header
+                ><h1 class="text-xl leading-none font-bold">
+                    {{ $t('settings.title') }}
+                </h1></template
+            >
             <UNavigationMenu
-                :items="[
-                    [
-                        {
-                            to: $localePath({ path: '/settings' }),
-                            label: $t('settings.general.title'),
-                            icon: 'mingcute:settings-1-fill',
-                        },
-                        {
-                            to: $localePath({ path: '/settings/publishers' }),
-                            label: $t('settings.publisher.title'),
-                            icon: 'mingcute:shop-fill',
-                        },
-                        {
-                            to: $localePath({ path: '/settings/account' }),
-                            label: $t('settings.account.title'),
-                            icon: 'mingcute:safe-lock-fill',
-                        },
-                    ],
-                ]"
+                :items="navItems"
                 orientation="vertical"
                 tooltip
                 popover
@@ -61,10 +58,8 @@ const openSidebar = ref(true)
                     class="lg:hidden"
                     @click="openSidebar = !openSidebar"
                 />
-
                 <h2 class="text-xl leading-none font-bold">{{ title }}</h2>
             </div>
-
             <slot />
         </div>
     </div>

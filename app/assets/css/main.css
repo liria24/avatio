@@ -7,7 +7,6 @@
         'Meiryo', system-ui, -apple-system, 'Segoe UI', 'Roboto', 'Helvetica Neue', Arial,
         sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
     --font-mono: 'Geist Mono', monospace;
-
     --scroll-mask-stop-end: 12%;
 }
 
@@ -29,7 +28,6 @@
         mask-image: linear-gradient(to bottom, transparent 0%, black var(--scroll-mask-stop-end));
     }
 }
-
 @keyframes scroll-mask-h {
     0% {
         mask-image: linear-gradient(to right, black 85%, transparent 100%);
@@ -54,13 +52,11 @@
     animation: scroll-mask-v linear;
     animation-timeline: scroll(self);
 }
-
 @utility scroll-mask-x {
     mask-repeat: no-repeat;
     animation: scroll-mask-h linear;
     animation-timeline: scroll(self);
 }
-
 @utility sentence {
     text-autospace: normal;
     text-spacing-trim: trim-start;
@@ -71,57 +67,61 @@
 @layer utilities {
     .rounded-xs {
         border-radius: var(--radius-xs);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
-            corner-shape: squircle;
-            border-radius: 0.25rem;
-        }
     }
     .rounded-sm {
         border-radius: var(--radius-sm);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
-            corner-shape: squircle;
-            border-radius: 0.5rem;
-        }
     }
     .rounded-md {
         border-radius: var(--radius-md);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
-            corner-shape: squircle;
-            border-radius: 0.75rem;
-        }
     }
     .rounded-lg {
         border-radius: var(--radius-lg);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
-            corner-shape: squircle;
-            border-radius: 1rem;
-        }
     }
     .rounded-xl {
         border-radius: var(--radius-xl);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
-            corner-shape: squircle;
-            border-radius: 1.5rem;
-        }
     }
     .rounded-2xl {
         border-radius: var(--radius-2xl);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
-            corner-shape: squircle;
-            border-radius: 2rem;
-        }
     }
     .rounded-3xl {
         border-radius: var(--radius-3xl);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
-            corner-shape: squircle;
-            border-radius: 2.5rem;
-        }
     }
     .rounded-4xl {
         border-radius: var(--radius-4xl);
-        @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
+    }
+    @supports (-webkit-appearance: none) and (not (-moz-appearance: none)) {
+        .rounded-xs,
+        .rounded-sm,
+        .rounded-md,
+        .rounded-lg,
+        .rounded-xl,
+        .rounded-2xl,
+        .rounded-3xl,
+        .rounded-4xl {
             corner-shape: squircle;
+        }
+        .rounded-xs {
+            border-radius: 0.25rem;
+        }
+        .rounded-sm {
+            border-radius: 0.5rem;
+        }
+        .rounded-md {
+            border-radius: 0.75rem;
+        }
+        .rounded-lg {
+            border-radius: 1rem;
+        }
+        .rounded-xl {
+            border-radius: 1.5rem;
+        }
+        .rounded-2xl {
+            border-radius: 2rem;
+        }
+        .rounded-3xl {
+            border-radius: 2.5rem;
+        }
+        .rounded-4xl {
             border-radius: 3rem;
         }
     }
@@ -130,11 +130,9 @@
 :root {
     --ui-container: 70rem;
 }
-
 :where(h1, h2, h3, h4, h5, h6, section) {
     scroll-margin-top: calc(var(--ui-header-height) + 0.5rem);
 }
-
 html {
     @apply scroll-smooth;
 }

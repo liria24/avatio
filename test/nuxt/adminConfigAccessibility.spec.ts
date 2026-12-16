@@ -1,6 +1,6 @@
 import { mockNuxtImport, mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { createError } from 'h3'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import ConfigPage from '~~/layers/admin/app/pages/admin/config.vue'
 
 mockNuxtImport('useAdmin', () => () => ({ saveAppConfig: vi.fn() }))
@@ -33,7 +33,7 @@ registerEndpoint('/api/admin/config', () => ({
     ],
 }))
 registerEndpoint('/api/admin/items', () => ({ data: [item('Alpha'), item('Beta')] }))
-for (const id of ['Alpha', 'Beta']) {
+for (const id of ['Alpha', 'Beta'])
     registerEndpoint(`/api/admin/items/${id}`, {
         method: 'PATCH',
         handler: () => {
@@ -42,7 +42,7 @@ for (const id of ['Alpha', 'Beta']) {
             return item(id)
         },
     })
-}
+
 beforeEach(() => {
     clearNuxtData()
     fail = false
@@ -70,12 +70,10 @@ it('labels repeated controls and focuses added, failed, and remaining override r
         wrapper.get('[data-override-id="Alpha"] [role="combobox"]').attributes('aria-label'),
     ).toBe('Category for Alpha')
     expect(wrapper.find('input[aria-label="BOOTH shop name"]').exists()).toBe(true)
-    expect(wrapper.findAll('[aria-pressed="true"]').map((button) => button.text())).toContain(
-        'Allow',
-    )
+    expect(wrapper.findAll('[aria-pressed="true"]').map((b) => b.text())).toContain('Allow')
     await wrapper
         .findAll('button')
-        .find((button) => button.text() === 'Add Gamma')!
+        .find((b) => b.text() === 'Add Gamma')!
         .trigger('click')
     await vi.waitFor(() =>
         expect(document.activeElement).toBe(

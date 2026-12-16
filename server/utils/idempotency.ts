@@ -1,38 +1,38 @@
-import type { H3Event } from '@nuxt/nitro-server/h3'
-import { and, eq, lt } from 'drizzle-orm'
+import { and, eq, lte } from 'drizzle-orm'
+import type { H3Event } from 'nitro/h3'
 import { z } from 'zod'
 import { idempotencyRequests } from '~~/database/schema'
 
 const IDEMPOTENCY_LEASE_MS = 5 * 60 * 1000
 const IDEMPOTENCY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
+const MAX_RECLAIM_ATTEMPTS = 5
 const idempotencyKeySchema = z.uuid()
+type JsonValue = boolean | number | string | null | { [key: string]: JsonValue } | JsonValue[]
 
-type JsonObject = { [key: string]: JsonValue }
-type JsonValue = boolean | number | string | null | JsonObject | JsonValue[]
-
-const normalizeForHash = (value: unknown): JsonValue => {
-    if (value === null || typeof value === 'boolean' || typeof value === 'number') return value
-    if (typeof value === 'string') return value
-    if (value instanceof Date) return value.toISOString()
-    if (Array.isArray(value)) return value.map(normalizeForHash)
-    if (typeof value === 'object')
+const normalizeForHash = (v: unknown): JsonValue => {
+    if (v === null || typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string')
+        return v
+    if (v instanceof Date) return v.toISOString()
+    if (Array.isArray(v)) return v.map(normalizeForHash)
+    if (typeof v === 'object')
         return Object.fromEntries(
-            Object.entries(value)
-                .sort(([left], [right]) => left.localeCompare(right))
-                .map(([key, child]) => [key, normalizeForHash(child)]),
+            Object.entries(v)
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([k, c]) => [k, normalizeForHash(c)]),
         )
-
-    return JSON.stringify(value) ?? typeof value
+    return JSON.stringify(v) ?? typeof v
 }
 
 const hashRequestBody = async (body: unknown) => {
-    const bytes = new TextEncoder().encode(JSON.stringify(normalizeForHash(body)))
-    const digest = await crypto.subtle.digest('SHA-256', bytes)
-    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+    const digest = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(JSON.stringify(normalizeForHash(body))),
+    )
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 const conflict = (event: H3Event, message: string, retryAfter?: number): never => {
-    if (retryAfter !== undefined) setResponseHeader(event, 'Retry-After', retryAfter)
+    if (retryAfter !== undefined) setResponseHeader(event, 'Retry-After', String(retryAfter))
     throw createError({ statusCode: 409, statusMessage: 'Conflict', message })
 }
 
@@ -44,7 +44,6 @@ export interface IdempotencyClaim {
     response: unknown
     statusCode: number | null
 }
-
 interface ClaimOptions {
     event: H3Event
     db: ReturnType<typeof useDB>
@@ -54,8 +53,23 @@ interface ClaimOptions {
     resourceId?: string
 }
 
-export const claimIdempotencyRequest = async (options: ClaimOptions): Promise<IdempotencyClaim> => {
-    const { event, db, scope, route, body, resourceId } = options
+const makeClaim = (
+    id: string,
+    key: string,
+    resourceId: string | null,
+    replay = false,
+    response: unknown = null,
+    statusCode: number | null = null,
+): IdempotencyClaim => ({ id, key, resourceId, replay, response, statusCode })
+
+export const claimIdempotencyRequest = async ({
+    event,
+    db,
+    scope,
+    route,
+    body,
+    resourceId,
+}: ClaimOptions): Promise<IdempotencyClaim> => {
     const parsedKey = idempotencyKeySchema.safeParse(getHeader(event, 'Idempotency-Key'))
     if (!parsedKey.success)
         throw createError({
@@ -66,111 +80,102 @@ export const claimIdempotencyRequest = async (options: ClaimOptions): Promise<Id
 
     const key = parsedKey.data
     const requestHash = await hashRequestBody(body)
-    const now = new Date()
-    const leaseExpiresAt = new Date(now.getTime() + IDEMPOTENCY_LEASE_MS)
-    const expiresAt = new Date(now.getTime() + IDEMPOTENCY_RETENTION_MS)
     const findExisting = () =>
         db.query.idempotencyRequests.findFirst({
-            where: {
-                scope: { eq: scope },
-                route: { eq: route },
-                key: { eq: key },
-            },
+            where: { scope: { eq: scope }, route: { eq: route }, key: { eq: key } },
         })
 
-    const resolveExisting = async (
-        existing: NonNullable<Awaited<ReturnType<typeof findExisting>>>,
-    ): Promise<IdempotencyClaim> => {
-        if (existing.requestHash !== requestHash)
-            conflict(event, 'The Idempotency-Key was already used with a different request body.')
+    let existing = await findExisting()
+    for (let attempt = 0; attempt < MAX_RECLAIM_ATTEMPTS; attempt += 1) {
+        const now = new Date()
+        const leaseExpiresAt = new Date(now.getTime() + IDEMPOTENCY_LEASE_MS)
+        const expiresAt = new Date(now.getTime() + IDEMPOTENCY_RETENTION_MS)
 
-        if (existing.status === 'completed')
-            return {
-                id: existing.id,
-                key,
-                resourceId: existing.resourceId,
-                replay: true,
-                response: existing.response,
-                statusCode: existing.statusCode,
+        if (existing) {
+            if (existing.expiresAt.getTime() <= now.getTime()) {
+                await db
+                    .delete(idempotencyRequests)
+                    .where(
+                        and(
+                            eq(idempotencyRequests.id, existing.id),
+                            lte(idempotencyRequests.expiresAt, now),
+                        ),
+                    )
+                existing = await findExisting()
+                continue
             }
+            if (existing.requestHash !== requestHash)
+                conflict(
+                    event,
+                    'The Idempotency-Key was already used with a different request body.',
+                )
+            if (existing.status === 'completed')
+                return makeClaim(
+                    existing.id,
+                    key,
+                    existing.resourceId,
+                    true,
+                    existing.response,
+                    existing.statusCode,
+                )
+            if (existing.leaseExpiresAt.getTime() > now.getTime())
+                conflict(
+                    event,
+                    'An identical request is still being processed.',
+                    Math.max(
+                        1,
+                        Math.ceil((existing.leaseExpiresAt.getTime() - now.getTime()) / 1000),
+                    ),
+                )
 
-        if (existing.leaseExpiresAt.getTime() > now.getTime()) {
-            const retryAfter = Math.max(
-                1,
-                Math.ceil((existing.leaseExpiresAt.getTime() - now.getTime()) / 1000),
-            )
-            conflict(event, 'An identical request is still being processed.', retryAfter)
+            const [reclaimed] = await db
+                .update(idempotencyRequests)
+                .set({
+                    updatedAt: now,
+                    leaseExpiresAt,
+                    expiresAt,
+                    resourceId: existing.resourceId ?? resourceId,
+                })
+                .where(
+                    and(
+                        eq(idempotencyRequests.id, existing.id),
+                        eq(idempotencyRequests.status, 'pending'),
+                        lte(idempotencyRequests.leaseExpiresAt, now),
+                    ),
+                )
+                .returning({ id: idempotencyRequests.id })
+            if (reclaimed)
+                return makeClaim(existing.id, key, existing.resourceId ?? resourceId ?? null)
+            existing = await findExisting()
+            continue
         }
 
-        const [reclaimed] = await db
-            .update(idempotencyRequests)
-            .set({
-                updatedAt: now,
-                leaseExpiresAt,
-                expiresAt,
-                resourceId: existing.resourceId ?? resourceId,
+        const id = crypto.randomUUID()
+        const [created] = await db
+            .insert(idempotencyRequests)
+            .values({ id, scope, route, key, requestHash, resourceId, leaseExpiresAt, expiresAt })
+            .onConflictDoNothing({
+                target: [
+                    idempotencyRequests.scope,
+                    idempotencyRequests.route,
+                    idempotencyRequests.key,
+                ],
             })
-            .where(
-                and(
-                    eq(idempotencyRequests.id, existing.id),
-                    eq(idempotencyRequests.status, 'pending'),
-                    lt(idempotencyRequests.leaseExpiresAt, now),
-                ),
-            )
             .returning({ id: idempotencyRequests.id })
-
-        if (!reclaimed) {
-            const raced = await findExisting()
-            if (!raced)
-                throw new Error('Idempotency request disappeared while reclaiming its lease')
-            return await resolveExisting(raced)
-        }
-
-        return {
-            id: existing.id,
-            key,
-            resourceId: existing.resourceId ?? resourceId ?? null,
-            replay: false,
-            response: null,
-            statusCode: null,
-        }
+        if (created) return makeClaim(id, key, resourceId ?? null)
+        existing = await findExisting()
     }
+    conflict(event, 'Could not claim idempotency request. Please retry.')
+    throw new Error('Unreachable')
+}
 
-    const existing = await findExisting()
-    if (existing) return await resolveExisting(existing)
-
-    const id = crypto.randomUUID()
-    const [created] = await db
-        .insert(idempotencyRequests)
-        .values({
-            id,
-            scope,
-            route,
-            key,
-            requestHash,
-            resourceId,
-            leaseExpiresAt,
-            expiresAt,
-        })
-        .onConflictDoNothing({
-            target: [idempotencyRequests.scope, idempotencyRequests.route, idempotencyRequests.key],
-        })
-        .returning({ id: idempotencyRequests.id })
-
-    if (!created) {
-        const raced = await findExisting()
-        if (!raced) throw new Error('Failed to claim idempotency request')
-        return await resolveExisting(raced)
-    }
-
-    return {
-        id,
-        key,
-        resourceId: resourceId ?? null,
-        replay: false,
-        response: null,
-        statusCode: null,
-    }
+export const releaseIdempotencyRequest = async (
+    db: ReturnType<typeof useDB>,
+    claim: IdempotencyClaim,
+) => {
+    await db
+        .delete(idempotencyRequests)
+        .where(and(eq(idempotencyRequests.id, claim.id), eq(idempotencyRequests.status, 'pending')))
 }
 
 export const completeIdempotencyRequest = (

@@ -24,10 +24,13 @@ export interface SetupDraftTransport {
         setupId: string | null
         content: SetupDraftContent
     }): Promise<{ revision: number } | null>
-    delete(id: string): Promise<void>
+    delete(id: string, expectedRevision?: number): Promise<void>
     isConflict(error: unknown): boolean
     isOffline(): boolean
+    isRetryable?(error: unknown): boolean
 }
+
+const MAX_RETRIES = 5
 
 interface PendingSave {
     generation: number
@@ -41,6 +44,7 @@ export class SetupDraftWriter {
     #running: Promise<void> | null = null
     #retryTimer: ReturnType<typeof setTimeout> | null = null
     #retryCount = 0
+    #attemptedPut = false
 
     constructor(
         private readonly transport: SetupDraftTransport,
@@ -56,18 +60,22 @@ export class SetupDraftWriter {
     get snapshot() {
         return { ...this.state }
     }
-
     #emit(update: Partial<SetupDraftWriterState>) {
         this.state = { ...this.state, ...update }
         this.onChange(this.snapshot)
     }
-
+    #clearRetry() {
+        if (this.#retryTimer) clearTimeout(this.#retryTimer)
+        this.#retryTimer = null
+    }
     queue(content: SetupDraftContent, setupId: string | null) {
+        if (this.state.status === 'conflict') return
+        this.#retryCount = 0
+        this.#clearRetry()
         this.#pending = { generation: this.#generation, setupId, content }
         this.#emit({ status: 'unsaved' })
         this.#start()
     }
-
     #start() {
         if (this.#running || !this.#pending) return
         this.#running = this.#drain().finally(() => {
@@ -75,13 +83,13 @@ export class SetupDraftWriter {
             if (this.#pending && !this.#retryTimer) this.#start()
         })
     }
-
     async #drain() {
         while (this.#pending) {
             const save = this.#pending
             this.#pending = null
             this.#emit({ status: 'saving' })
             try {
+                this.#attemptedPut = true
                 const result = await this.transport.put({
                     id: this.state.id,
                     expectedRevision: this.state.revision,
@@ -90,73 +98,66 @@ export class SetupDraftWriter {
                 })
                 if (save.generation !== this.#generation) continue
                 this.#retryCount = 0
-                this.#emit(
-                    result
-                        ? {
-                              revision: result.revision,
-                              status: this.#pending ? 'unsaved' : 'saved',
-                          }
-                        : { revision: 0, status: this.#pending ? 'unsaved' : 'new' },
-                )
+                this.#emit({
+                    revision: result?.revision ?? 0,
+                    status: this.#pending ? 'unsaved' : result ? 'saved' : 'new',
+                })
             } catch (error) {
                 if (save.generation !== this.#generation) continue
-                if (this.transport.isConflict(error)) {
-                    this.#emit({ status: 'conflict' })
+                if (this.transport.isConflict(error)) return this.#emit({ status: 'conflict' })
+                const retryable = this.transport.isRetryable
+                    ? this.transport.isRetryable(error)
+                    : true
+                if (!retryable || this.#retryCount >= MAX_RETRIES) {
+                    this.#emit({ status: this.transport.isOffline() ? 'offline' : 'error' })
                     return
                 }
-
                 this.#pending ??= save
                 this.#emit({ status: this.transport.isOffline() ? 'offline' : 'error' })
-                const delay = this.retryDelay(this.#retryCount++)
-                this.#retryTimer = setTimeout(() => {
-                    this.#retryTimer = null
-                    this.#start()
-                }, delay)
+                this.#retryTimer = setTimeout(
+                    () => {
+                        this.#retryTimer = null
+                        this.#start()
+                    },
+                    this.retryDelay(this.#retryCount++),
+                )
                 return
             }
         }
     }
-
     async flush() {
-        if (this.#retryTimer) {
-            clearTimeout(this.#retryTimer)
-            this.#retryTimer = null
-        }
+        this.#clearRetry()
         while (true) {
             this.#start()
-            const running = this.#running
-            if (!running) return
-            await running
+            if (!this.#running) return
+            await this.#running
             if (this.#retryTimer) return
         }
     }
-
-    async switchSession(id: string, revision: number, status: SetupDraftSaveStatus = 'restored') {
-        this.#generation += 1
-        this.#pending = null
-        if (this.#retryTimer) clearTimeout(this.#retryTimer)
-        this.#retryTimer = null
-        await this.#running
-        this.#retryCount = 0
-        this.#emit({ id, revision, status })
-    }
-
     cancel() {
         this.#generation += 1
         this.#pending = null
-        if (this.#retryTimer) clearTimeout(this.#retryTimer)
-        this.#retryTimer = null
+        this.#clearRetry()
     }
-
+    async switchSession(id: string, revision: number, status: SetupDraftSaveStatus = 'restored') {
+        this.cancel()
+        await this.#running
+        this.#retryCount = 0
+        this.#attemptedPut = false
+        this.#emit({ id, revision, status })
+    }
     async discard() {
         const discardedId = this.state.id
-        this.#generation += 1
-        this.#pending = null
-        if (this.#retryTimer) clearTimeout(this.#retryTimer)
-        this.#retryTimer = null
+        const discardedRevision = this.state.revision
+        const shouldDeleteRemote = discardedRevision > 0 || this.#attemptedPut
+        this.cancel()
         await this.#running
-        await this.transport.delete(discardedId)
+        if (shouldDeleteRemote)
+            await (discardedRevision > 0
+                ? this.transport.delete(discardedId, discardedRevision)
+                : this.transport.delete(discardedId))
         this.#retryCount = 0
+        this.#attemptedPut = false
         this.#emit({ id: crypto.randomUUID(), revision: 0, status: 'new' })
     }
 }

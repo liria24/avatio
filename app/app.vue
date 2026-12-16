@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import * as locales from '@nuxt/ui/locale'
+import { en, ja } from '@nuxt/ui/locale'
 
+const uiLocales = { en, ja } as const
 const { locale, t } = useI18n()
 const toast = useToast()
 const { consented, giveConsent } = useCookiesConsent()
@@ -28,16 +29,8 @@ onMounted(() => {
             description: t('cookie.description'),
             progress: false,
             duration: 0,
-            actions: [
-                {
-                    label: t('cookie.accept'),
-                    variant: 'outline',
-                    onClick: giveConsent,
-                },
-            ],
-            close: {
-                onClick: giveConsent,
-            },
+            actions: [{ label: t('cookie.accept'), variant: 'outline', onClick: giveConsent }],
+            close: { onClick: giveConsent },
         })
 
     watch(
@@ -58,7 +51,7 @@ onMounted(() => {
 </script>
 
 <template>
-    <UApp :locale="locales[locale]">
+    <UApp :locale="uiLocales[locale]">
         <NuxtPwaManifest />
         <NuxtRouteAnnouncer />
         <NuxtLoadingIndicator />
@@ -68,7 +61,6 @@ onMounted(() => {
             >
                 {{ $t('jsWarning') }}
             </div>
-
             <NuxtPage />
         </NuxtLayout>
     </UApp>

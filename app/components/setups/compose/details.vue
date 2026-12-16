@@ -4,10 +4,15 @@ const { data: sessions, load: loadSessions } = useDeviceSessions()
 const { form, editingSetupId, imageUploading, switchingAccount, switchPostingAccount } =
     useSetupCompose()
 const open = ref(false)
-
-watch(open, async (value) => {
-    if (value) await loadSessions()
-})
+watch(open, (v) => v && void loadSessions())
+const accountMenuItems = computed(() =>
+    (sessions.value ?? []).map((s) => ({
+        label: s.user.name,
+        disabled: switchingAccount.value || s.user.id === user.value?.id,
+        avatar: { src: s.user.image || undefined, alt: s.user.name, icon: 'mingcute:user-3-fill' },
+        onSelect: () => switchPostingAccount(s),
+    })),
+)
 </script>
 
 <template>
@@ -15,21 +20,7 @@ watch(open, async (value) => {
         <SetupsComposeEditingSetup v-if="editingSetupId" :setup-id="editingSetupId" />
 
         <div class="flex items-center gap-4">
-            <UDropdownMenu
-                v-model:open="open"
-                :items="[
-                    ...(sessions?.map((s) => ({
-                        label: s.user.name,
-                        disabled: switchingAccount || s.user.id === user?.id,
-                        avatar: {
-                            src: s.user.image || undefined,
-                            alt: s.user.name,
-                            icon: 'mingcute:user-3-fill',
-                        },
-                        onSelect: () => switchPostingAccount(s),
-                    })) || []),
-                ]"
-            >
+            <UDropdownMenu v-model:open="open" :items="accountMenuItems">
                 <button
                     type="button"
                     :aria-label="$t('header.menu.switchAccount')"
@@ -55,13 +46,16 @@ watch(open, async (value) => {
                     <UInput
                         :model-value="field.value"
                         :placeholder="$t('setup.compose.namePlaceholder')"
+                        :maxlength="64"
                         autocomplete="off"
                         variant="none"
                         size="xl"
                         class="border-muted w-full border-b"
                         @blur="field.handleBlur"
                         @keydown.enter.prevent
-                        @update:model-value="field.handleChange"
+                        @update:model-value="
+                            (v) => field.handleChange(String(v ?? '').slice(0, 64))
+                        "
                     />
                 </UFormField>
             </form.Field>
@@ -74,12 +68,13 @@ watch(open, async (value) => {
                 <UTextarea
                     :model-value="field.value"
                     :placeholder="$t('setup.compose.descriptionPlaceholder')"
+                    :maxlength="512"
                     autoresize
                     :rows="5"
                     variant="soft"
                     class="w-full"
                     @blur="field.handleBlur"
-                    @update:model-value="field.handleChange"
+                    @update:model-value="(v) => field.handleChange(String(v ?? '').slice(0, 512))"
                 />
             </UFormField>
         </form.Field>
@@ -95,7 +90,7 @@ watch(open, async (value) => {
                 color="neutral"
                 :ui="{ description: 'text-xs mt-1' }"
                 class="mt-auto"
-                @update:model-value="(value) => field.handleChange(!value)"
+                @update:model-value="(v) => field.handleChange(!v)"
             />
         </form.Field>
     </div>

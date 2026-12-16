@@ -13,7 +13,8 @@
                 "vitest.mutator.config.ts",
                 "app/auth.config.ts",
                 "server/auth.config.ts",
-                "oxfmt.config.ts",
+                "server/dev/cloudflareProxy.ts",
+                "server/insight.config.ts",
                 "taze.config.ts",
                 "test/helpers/runtimeNetwork.mjs"
             ],
@@ -25,7 +26,8 @@
                 "@iconify-json/simple-icons",
                 "@iconify-json/svg-spinners",
                 "@iconify-json/twemoji",
-                "@nuxt/nitro-server",
+                "@nuxt/nitro-v3-server",
+                "@vueuse/core",
                 "@vueuse/router"
             ],
             "ignoreUnresolved": ["#nuxt-better-auth"]
