@@ -101,15 +101,6 @@ export interface SetupDraftSummary {
     itemCount: number
 }
 
-export interface Feedback {
-    id: number
-    createdAt: Date
-    fingerprint: string
-    contextPath: string | null
-    comment: string
-    isClosed: boolean
-}
-
 export const userSettingsUpdateSchema = z.object({
     showPrivateSetups: z.boolean().optional(),
     showNSFW: z.boolean().optional(),
@@ -200,46 +191,6 @@ export const setupDraftsUpdateSchema = z.object({
     }),
 })
 
-export const feedbacksInsertSchema = z.object({
-    comment: z
-        .string()
-        .min(1, 'コメントは 1 文字以上必要です。')
-        .max(1000, 'コメントは最大 1000 文字です。'),
-    contextPath: z.string().max(256, 'パスは最大 256 文字です。').nullable().optional(),
-})
-
-const reportCommentSchema = z
-    .string()
-    .max(1000, 'コメントは最大 1000 文字です。')
-    .nullable()
-    .optional()
-const setupOrUserReportFields = {
-    spam: z.boolean().default(false),
-    hate: z.boolean().default(false),
-    infringe: z.boolean().default(false),
-    badImage: z.boolean().default(false),
-    other: z.boolean().default(false),
-    comment: reportCommentSchema,
-} as const
-
-export const itemReportsInsertSchema = z
-    .object({
-        itemId: z.string(),
-        nameError: z.boolean().default(false),
-        irrelevant: z.boolean().default(false),
-        other: z.boolean().default(false),
-        comment: reportCommentSchema,
-    })
-    .refine((data) => data.nameError || data.irrelevant || data.other)
-
-export const setupReportsInsertSchema = z
-    .object({ setupId: z.string(), ...setupOrUserReportFields })
-    .refine((data) => data.spam || data.hate || data.infringe || data.badImage || data.other)
-
-export const userReportsInsertSchema = z
-    .object({ reporteeId: z.string(), ...setupOrUserReportFields })
-    .refine((data) => data.spam || data.hate || data.infringe || data.badImage || data.other)
-
 export const auditActionTypeSchema = z.enum([
     'user_create',
     'user_ban',
@@ -324,37 +275,28 @@ export interface Email {
     receivedAt: Date
 }
 
-const notificationTypeSchema = z.enum([
-    'system_announcement',
-    'user_badge_granted',
-    'setup_coauthor_added',
-    'user_role_changed',
-    'user_banned',
-    'user_unbanned',
-    'user_followed',
-    'setup_created',
-])
-export type NotificationType = z.infer<typeof notificationTypeSchema>
+export type NotificationType =
+    | 'system_announcement'
+    | 'user_badge_granted'
+    | 'setup_coauthor_added'
+    | 'user_role_changed'
+    | 'user_banned'
+    | 'user_unbanned'
+    | 'user_followed'
+    | 'setup_created'
 export interface NotificationPayload {
-    user?: { username: string | null | undefined; name: string }
+    user?: { username?: string | null; name: string }
     setup?: { id: string; name: string }
     banExpiresIn?: number
     content?: string
     customTranslations?: Record<string, { title: string; message?: string; actionLabel?: string }>
 }
-export const notificationsInsertSchema = z.object({
-    userId: z.string(),
-    type: notificationTypeSchema,
-    payload: z.unknown(),
-    actionUrl: z.string().nullable().optional(),
-    banner: z.boolean().default(false),
-    dedupeKey: z.string().nullable().optional(),
-})
 export interface Notification {
     id: string
     createdAt: Date
     type: NotificationType
     readAt: Date | null
+    archivedAt: Date | null
     payload: NotificationPayload
     actionUrl: string | null
     banner: boolean

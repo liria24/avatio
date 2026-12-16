@@ -52,7 +52,7 @@ describe('local D1 runtime', () => {
     it('shares the CLI database, enforces foreign keys, persists across restarts, and shares one secret', async () => {
         expect(
             await proxy.env.APP_DB.prepare('SELECT count(*) AS count FROM d1_migrations').first(),
-        ).toEqual({ count: 22 })
+        ).toEqual({ count: 25 })
         expect(await proxy.env.APP_DB.prepare('PRAGMA foreign_keys').first()).toEqual({
             foreign_keys: 1,
         })
@@ -67,7 +67,7 @@ describe('local D1 runtime', () => {
         )
         expect(
             await proxy.env.APP_DB.prepare('SELECT count(*) AS count FROM d1_migrations').first(),
-        ).toEqual({ count: 22 })
+        ).toEqual({ count: 25 })
 
         const moduleUrl = pathToFileURL(join(process.cwd(), 'config', 'localDevelopment.ts')).href
         const script = `import { getLocalAuthSecret } from ${JSON.stringify(moduleUrl)}; process.stdout.write(getLocalAuthSecret(${JSON.stringify(directory)}))`

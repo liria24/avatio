@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 
 import { setupDraftContentSchema } from '@avatio/core/setups'
+import { diffSchema, getExpectedSchema } from '@better-auth/core/db/internal'
 import { drizzleAdapter } from '@better-auth/drizzle-adapter/relations-v2'
 import { betterAuth } from 'better-auth/minimal'
+import { getTableColumns, is, Table } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vite-plus/test'
 
 import * as schema from '../../../database/schema'
@@ -449,7 +451,7 @@ describe('D1 migrations and schema contracts', () => {
         sqlite.exec('BEGIN')
         try {
             sqlite.exec(
-                "INSERT INTO feedbacks (fingerprint, comment, idempotency_request_id) VALUES ('fp', 'first', 'request-1'), ('fp', 'second', 'request-1')",
+                "INSERT INTO feedbacks (id, fingerprint, comment, submission_token) VALUES ('fb-1', 'fp', 'first', 'dup-token'), ('fb-2', 'fp', 'second', 'dup-token')",
             )
             sqlite.exec('COMMIT')
         } catch {
@@ -678,5 +680,114 @@ describe('D1 migrations and schema contracts', () => {
         } finally {
             sqlite.close()
         }
+    })
+
+    it('migrates legacy notifications, feedbacks, and reports cleanly via expand/backfill/contract', () => {
+        const [expand, backfill, contract] = [
+            '20261214133647_expand-feedback-and-notifications',
+            '20261214133652_backfill-feedback-and-notifications',
+            '20261214133710_contract-feedback-and-notifications',
+        ]
+        const sqlite = open(expand)
+        seedSqliteUsers(sqlite, ['owner', 'reporter', 'reportee'])
+        sqlite.exec(`
+            INSERT INTO catalog_items (id) VALUES ('item-1');
+            INSERT INTO setups (id, user_id, name) VALUES ('setup-1', 'owner', 'Setup One');
+            INSERT INTO notifications (id, created_at, user_id, type, payload, banner, dedupe_key) VALUES
+                ('n-key', 1000, 'owner', 'user_role_changed', '{"content":"admin"}', 0, 'admin:owner:role:admin:1'),
+                ('n-null', 2000, 'owner', 'user_unbanned', '{}', 1, NULL);
+            INSERT INTO feedbacks (id, created_at, fingerprint, comment, context_path, is_closed) VALUES
+                (1, 1000, 'fp-1', 'open fb', '/about', 0),
+                (2, 2000, 'fp-2', 'closed fb', '/setups', 1);
+            INSERT INTO item_reports (id, created_at, reporter_id, catalog_item_id, name_error, comment, is_resolved) VALUES
+                (10, 3000, 'reporter', 'item-1', 1, 'bad name', 1);
+            INSERT INTO setup_reports (id, created_at, reporter_id, setup_id, spam, comment, is_resolved) VALUES
+                (20, 4000, 'reporter', 'setup-1', 1, 'spam setup', 0);
+            INSERT INTO user_reports (id, created_at, reporter_id, reportee_id, hate, comment, is_resolved) VALUES
+                (30, 5000, 'reporter', 'reportee', 1, 'bad user', 1);
+        `)
+        applyMigration(sqlite, expand)
+        applyMigration(sqlite, backfill)
+        applyMigration(sqlite, contract)
+
+        expect(
+            qAll(
+                sqlite,
+                'SELECT id, idempotency_key, banner FROM notifications ORDER BY created_at',
+            ),
+        ).toEqual([
+            {
+                id: 'n-key',
+                idempotency_key: 'admin:owner:role:admin:1',
+                banner: 0,
+            },
+            {
+                id: 'n-null',
+                idempotency_key: 'legacy:n-null',
+                banner: 1,
+            },
+        ])
+        expect(
+            qAll(
+                sqlite,
+                'SELECT id, typeof(id) AS id_type, state, revision, created_at, updated_at, comment FROM feedbacks ORDER BY created_at',
+            ),
+        ).toEqual([
+            {
+                id: '1',
+                id_type: 'text',
+                state: 'open',
+                revision: 0,
+                created_at: 1000,
+                updated_at: 1000,
+                comment: 'open fb',
+            },
+            {
+                id: '2',
+                id_type: 'text',
+                state: 'closed',
+                revision: 0,
+                created_at: 2000,
+                updated_at: 2000,
+                comment: 'closed fb',
+            },
+        ])
+        expect(
+            qOne(
+                sqlite,
+                'SELECT id, typeof(id) AS id_type, state, revision, updated_at FROM item_reports',
+            ),
+        ).toEqual({ id: '10', id_type: 'text', state: 'resolved', revision: 0, updated_at: 3000 })
+        expect(
+            qOne(
+                sqlite,
+                'SELECT id, typeof(id) AS id_type, state, revision, updated_at FROM setup_reports',
+            ),
+        ).toEqual({ id: '20', id_type: 'text', state: 'open', revision: 0, updated_at: 4000 })
+        expect(
+            qOne(
+                sqlite,
+                'SELECT id, typeof(id) AS id_type, state, revision, updated_at FROM user_reports',
+            ),
+        ).toEqual({ id: '30', id_type: 'text', state: 'resolved', revision: 0, updated_at: 5000 })
+        fkOk(sqlite)
+    })
+
+    it('matches Better Auth expected schema for core, notification, and feedback models', () => {
+        const actual = Object.entries(schema).flatMap(([name, table]) => {
+            if (!is(table, Table)) return []
+            const columns = Object.entries(getTableColumns(table)).map(([key, column]) => ({
+                name: key,
+                nullable: !column.notNull,
+                hasDefault:
+                    column.hasDefault ||
+                    column.generated !== undefined ||
+                    column.generatedIdentity !== undefined,
+            }))
+            return [{ name, columns }]
+        })
+        expect(
+            diffSchema(getExpectedSchema(authSchemaOptions, { usePlural: true }), actual),
+        ).toEqual([])
     })
 })

@@ -80,6 +80,8 @@
         "@vueuse/router": "15.1.0",
         "@yeger/vue-masonry-wall": "6.1.5",
         "better-auth": "1.7.30",
+        "better-feedback": "1.0.0",
+        "better-notif": "1.0.0",
         "canvas-confetti": "1.9.4",
         "cn": "0.5.2",
         "comark": "0.10.1",

@@ -57,10 +57,10 @@ export default adminEventHandler(async ({ db, event, session }) => {
                     columns: { updatedAt: true },
                 })
             )?.updatedAt.getTime() ?? 0
-        await createNotification(db, {
+        await createNotification(event, {
             userId,
             type,
-            dedupeKey: `admin:${userId}:${key}:${rev}`,
+            idempotencyKey: `admin:${userId}:${key}:${rev}`,
             payload,
             actionUrl: `/@${currentUser.username}`,
         })

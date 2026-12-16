@@ -218,7 +218,7 @@ export const followUsers = snakeCase.table(
 )
 
 export interface NotificationPayload {
-    user?: { username: string | null | undefined; name: string }
+    user?: { username?: string | null; name: string }
     setup?: { id: string; name: string }
     banExpiresIn?: number
     content?: string
@@ -231,14 +231,16 @@ export const notifications = snakeCase.table(
     'notifications',
     {
         id: uuid().primaryKey(),
-        createdAt: timestamp().default(now).notNull(),
         userId: text().notNull(),
+        idempotencyKey: text().notNull(),
         type: text({ enum: notificationType }).notNull(),
+        contentHash: text(),
+        createdAt: timestamp().default(now).notNull(),
         readAt: timestamp(),
+        archivedAt: timestamp(),
         payload: text({ mode: 'json' }).$type<NotificationPayload>().notNull(),
         actionUrl: text(),
         banner: boolean().default(false).notNull(),
-        dedupeKey: text(),
     },
     (table) => [
         index('notifications_type_index').on(table.type),
@@ -246,7 +248,10 @@ export const notifications = snakeCase.table(
         index('notifications_user_unread_idx')
             .on(table.userId)
             .where(sql`${table.readAt} IS NULL`),
-        uniqueIndex('notifications_user_dedupe_uidx').on(table.userId, table.dedupeKey),
+        uniqueIndex('notifications_user_idempotency_key_uidx').on(
+            table.userId,
+            table.idempotencyKey,
+        ),
         fk('notifications_user_id_fkey', table.userId, users.id),
     ],
 )

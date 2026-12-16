@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { Notification } from '#imports'
 
-const { notification } = defineProps<{ notification: Serialized<Notification> }>()
+const { notification } = defineProps<{ notification: Notification }>()
 const { markAsRead } = useNotifications()
 const visible = ref(true)
 const onRead = async (id: string) => {

@@ -1,49 +1,55 @@
-import { createError } from 'nitro/h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 
-import { getFingerprint } from '../../../server/utils/fingerprint'
+import { getFingerprintFromHeaders } from '../../../server/utils/fingerprint'
 
-const headers = new Map<string, string>()
+const SECRET = 'test-fingerprint-hmac-secret-32chars'
 
-describe('getFingerprint', () => {
+describe('getFingerprintFromHeaders', () => {
     beforeEach(() => {
-        headers.clear()
-        headers.set('cf-connecting-ip', '127.0.0.1')
-        headers.set('user-agent', 'Mozilla/5.0')
-        vi.stubGlobal('useEvent', () => ({}))
-        vi.stubGlobal('getHeader', (_event: unknown, name: string) =>
-            headers.get(name.toLowerCase()),
-        )
-        vi.stubGlobal('getRequestIP', () => '10.9.9.9')
-        vi.stubGlobal('logger', () => ({ error: vi.fn() }))
-        vi.stubGlobal('createError', createError)
-        vi.stubGlobal('__env__', {
-            NUXT_BETTER_AUTH_SECRET: 'test-fingerprint-hmac-secret-32chars',
-        })
+        vi.stubGlobal('__env__', { NUXT_BETTER_AUTH_SECRET: SECRET })
     })
     afterEach(() => {
         vi.unstubAllGlobals()
     })
 
     it('hashes cf-connecting-ip with HMAC-SHA256, ignores User-Agent, and fails closed without secret', async () => {
-        const first = await getFingerprint()
+        const makeHeaders = (overrides: Record<string, string | null> = {}) => {
+            const headers = new Headers({
+                'cf-connecting-ip': '127.0.0.1',
+                'user-agent': 'Mozilla/5.0',
+            })
+            for (const [k, v] of Object.entries(overrides)) {
+                if (v === null) headers.delete(k)
+                else headers.set(k, v)
+            }
+            return headers
+        }
+
+        const first = await getFingerprintFromHeaders(makeHeaders())
         expect(first).toMatch(/^[0-9a-f]{32}$/)
-        expect(await getFingerprint()).toBe(first)
+        expect(await getFingerprintFromHeaders(makeHeaders())).toBe(first)
+        expect(
+            await getFingerprintFromHeaders(makeHeaders({ 'user-agent': 'DifferentBrowser/99.0' })),
+        ).toBe(first)
 
-        headers.set('user-agent', 'DifferentBrowser/99.0')
-        expect(await getFingerprint()).toBe(first)
+        const ip1 = await getFingerprintFromHeaders(
+            makeHeaders({ 'cf-connecting-ip': '192.168.1.1' }),
+        )
+        expect(ip1).not.toBe(
+            await getFingerprintFromHeaders(makeHeaders({ 'cf-connecting-ip': '10.0.0.1' })),
+        )
 
-        headers.set('cf-connecting-ip', '192.168.1.1')
-        const ip1 = await getFingerprint()
-        headers.set('cf-connecting-ip', '10.0.0.1')
-        expect(ip1).not.toBe(await getFingerprint())
-
-        headers.delete('cf-connecting-ip')
-        const missingIp = await getFingerprint()
+        const missingIp = await getFingerprintFromHeaders(makeHeaders({ 'cf-connecting-ip': null }))
         expect(missingIp).toMatch(/^[0-9a-f]{32}$/)
         expect(missingIp).not.toBe(first)
 
+        expect(await getFingerprintFromHeaders(makeHeaders(), { fallbackSecret: SECRET })).toBe(
+            first,
+        )
+
         vi.stubGlobal('__env__', {})
-        await expect(getFingerprint()).rejects.toMatchObject({ status: 500 })
+        await expect(getFingerprintFromHeaders(makeHeaders())).rejects.toMatchObject({
+            statusCode: 500,
+        })
     })
 })

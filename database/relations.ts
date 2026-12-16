@@ -21,6 +21,7 @@ export const relations = defineRelations(schema, (r) => ({
         setups: r.many.setups({ from: r.users.id, to: r.setups.userId }),
         bookmarks: r.many.bookmarks({ from: r.users.id, to: r.bookmarks.userId }),
         notifications: r.many.notifications({ from: r.users.id, to: r.notifications.userId }),
+        feedbacks: r.many.feedbacks({ from: r.users.id, to: r.feedbacks.userId }),
         itemReports: r.many.itemReports({ from: r.users.id, to: r.itemReports.reporterId }),
         setupReports: r.many.setupReports({ from: r.users.id, to: r.setupReports.reporterId }),
         userReports: r.many.userReports({ from: r.users.id, to: r.userReports.reporterId }),
@@ -240,6 +241,9 @@ export const relations = defineRelations(schema, (r) => ({
     },
     notifications: {
         user: r.one.users({ from: r.notifications.userId, to: r.users.id, optional: false }),
+    },
+    feedbacks: {
+        user: r.one.users({ from: r.feedbacks.userId, to: r.users.id, optional: true }),
     },
     itemReports: {
         reporter: r.one.users({ from: r.itemReports.reporterId, to: r.users.id, optional: false }),

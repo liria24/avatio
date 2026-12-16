@@ -1,44 +1,41 @@
+import { isCurrentNotification } from 'better-notif/client'
+
+import type { Notification } from '#imports'
+
 export const useNotifications = () => {
-    const { user } = useUserSession()
-    const userId = computed(() => user.value?.id ?? null)
-    const syncedUserId = useState<string | null>('notifications:synced-user-id', () => userId.value)
-    const { data, status, refresh, clear } = useFetch('/api/notifications', {
-        key: computed(() => `notifications:${userId.value ?? 'anon'}`),
-        dedupe: 'defer',
-        immediate: Boolean(userId.value),
-        watch: false,
-        default: () => ({ data: [], unread: 0 }),
-        getCachedData: (key, n, ctx) =>
-            ctx.cause !== 'refresh:manual' ? n.payload.data[key] : n.static.data[key],
+    useUserSession()
+    const client = useAuthClient()
+    const listState = client?.useNotifications() ?? null
+    const countState = client?.useUnreadNotificationCount() ?? null
+
+    const all = computed<Notification[]>(
+        () => listState?.value.data?.notifications.filter(isCurrentNotification) ?? [],
+    )
+    const status = computed<'pending' | 'success' | 'error'>(() => {
+        if (listState?.value.error) return 'error'
+        if (listState?.value.isPending && !listState.value.data) return 'pending'
+        return 'success'
     })
-    if (import.meta.client) {
-        watch(userId, (nextId) => {
-            if (syncedUserId.value === nextId) return
-            syncedUserId.value = nextId
-            clear()
-            if (nextId) void refresh()
-        })
-    }
-    const all = computed(() => data.value.data)
+
     const setRead = async (id: string, read: boolean) => {
         try {
-            await $fetch(`/api/notifications/${read ? 'read' : 'unread'}`, {
-                method: 'POST',
-                body: { id },
-            })
-            await refresh()
+            await callAuth(
+                client,
+                (c) => c.notification.setRead({ id, read }),
+                'Failed to update notification.',
+            )
         } catch (error) {
             console.error(`Error marking notification as ${read ? 'read' : 'unread'}:`, error)
             throw error
         }
     }
-    const markAsRead = (id: string) => setRead(id, true)
+
     return {
         all,
         unread: computed(() => all.value.filter((n) => !n.readAt)),
-        unreadCount: computed(() => data.value.unread),
+        unreadCount: computed(() => countState?.value.data?.count ?? 0),
         status,
-        markAsRead,
+        markAsRead: (id: string) => setRead(id, true),
         markAsUnread: (id: string) => setRead(id, false),
     }
 }

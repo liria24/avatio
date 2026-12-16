@@ -36,7 +36,7 @@ const root = await mkdtemp(join(tmpdir(), 'avatio-cloudflare-migrations-'))
 const persistence = join(root, '.cloudflare', 'verification', 'copies', 'runtime')
 const cli = join(projectRoot, 'node_modules', cliPackage, 'bin', 'wrangler.js')
 const files = readCommittedCloudflareMigrations(projectRoot)
-assert.equal(files.length, 22, 'Review migration coverage when adding committed history')
+assert.equal(files.length, 25, 'Review migration coverage when adding committed history')
 const historyDirectory = join(root, 'history')
 const cutoff = files.findIndex((f) => f.name.startsWith('20260910151556_'))
 const [smokeId, freshId, populatedId, failureId] = [0, 1, 2, 3].map(

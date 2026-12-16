@@ -1,3 +1,4 @@
+import type { BetterAuthPlugin } from 'better-auth'
 import type { BetterAuthOptions } from 'better-auth/minimal'
 import { admin, multiSession, username } from 'better-auth/plugins'
 
@@ -8,12 +9,16 @@ import {
     RATE_LIMIT_SIGNIN,
     RATE_LIMIT_WINDOW,
 } from '../../shared/utils/constants'
+import {
+    type AvatioAuthPluginRuntime,
+    createAvatioFeedbackPlugin,
+    createAvatioNotificationPlugin,
+} from './authPlugins'
 
-export const authSchemaOptions = {
-    advanced: { database: { joins: true } },
-    account: { fields: { accountId: 'providerAccountId' } },
-    user: { additionalFields: authAdditionalFields },
-    plugins: [
+const definePlugins = <T extends BetterAuthPlugin[]>(...plugins: T): T => plugins
+
+export const createAuthPlugins = (runtime?: AvatioAuthPluginRuntime) =>
+    definePlugins(
         username({
             minUsernameLength: 3,
             maxUsernameLength: 64,
@@ -21,7 +26,15 @@ export const authSchemaOptions = {
         }),
         admin(),
         multiSession(),
-    ] as const,
+        createAvatioNotificationPlugin(),
+        createAvatioFeedbackPlugin(runtime),
+    )
+
+export const authSchemaOptions = {
+    advanced: { database: { joins: true } },
+    account: { fields: { accountId: 'providerAccountId' } },
+    user: { additionalFields: authAdditionalFields },
+    plugins: createAuthPlugins(),
     rateLimit: {
         enabled: true,
         window: RATE_LIMIT_WINDOW,
@@ -33,3 +46,5 @@ export const authSchemaOptions = {
         storage: 'database',
     },
 } satisfies BetterAuthOptions
+
+export type AvatioAuth = { options: typeof authSchemaOptions }

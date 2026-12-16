@@ -83,7 +83,7 @@ export const runReportJob = async ({
             db.$count(
                 feedbacks,
                 and(
-                    eq(feedbacks.isClosed, false),
+                    eq(feedbacks.state, 'open'),
                     gte(feedbacks.createdAt, yesterday),
                     lt(feedbacks.createdAt, now),
                 ),
@@ -94,7 +94,7 @@ export const runReportJob = async ({
             db.$count(
                 setupReports,
                 and(
-                    eq(setupReports.isResolved, false),
+                    eq(setupReports.state, 'open'),
                     gte(setupReports.createdAt, yesterday),
                     lt(setupReports.createdAt, now),
                 ),
@@ -105,7 +105,7 @@ export const runReportJob = async ({
             db.$count(
                 userReports,
                 and(
-                    eq(userReports.isResolved, false),
+                    eq(userReports.state, 'open'),
                     gte(userReports.createdAt, yesterday),
                     lt(userReports.createdAt, now),
                 ),
@@ -114,7 +114,7 @@ export const runReportJob = async ({
         safeFetch(
             'feedback',
             db.query.feedbacks.findMany({
-                where: { isClosed: { eq: false }, createdAt: range },
+                where: { state: { eq: 'open' }, createdAt: range },
                 orderBy: { createdAt: 'desc' },
                 limit: MAX_FEEDBACK_DETAIL_EMBEDS,
                 columns: {
@@ -129,7 +129,7 @@ export const runReportJob = async ({
         safeFetch(
             'setup report',
             db.query.setupReports.findMany({
-                where: { isResolved: { eq: false }, createdAt: range },
+                where: { state: { eq: 'open' }, createdAt: range },
                 orderBy: { createdAt: 'desc' },
                 limit: MAX_FEEDBACK_DETAIL_EMBEDS,
             }),
@@ -137,7 +137,7 @@ export const runReportJob = async ({
         safeFetch(
             'user report',
             db.query.userReports.findMany({
-                where: { isResolved: { eq: false }, createdAt: range },
+                where: { state: { eq: 'open' }, createdAt: range },
                 orderBy: { createdAt: 'desc' },
                 limit: MAX_FEEDBACK_DETAIL_EMBEDS,
             }),

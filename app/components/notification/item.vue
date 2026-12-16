@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Notification } from '#imports'
 
-const { notification } = defineProps<{ notification: Serialized<Notification> }>()
+const { notification } = defineProps<{ notification: Notification }>()
 defineEmits(['click', 'read', 'unread'])
 const { locale } = useI18n()
 const { markAsRead, markAsUnread } = useNotifications()

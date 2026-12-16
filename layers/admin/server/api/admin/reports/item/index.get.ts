@@ -5,12 +5,13 @@ export default adminEventHandler(({ db }) =>
                 ...opts,
                 columns: {
                     id: true,
+                    revision: true,
                     createdAt: true,
                     nameError: true,
                     irrelevant: true,
                     other: true,
                     comment: true,
-                    isResolved: true,
+                    state: true,
                 },
                 with: {
                     item: { with: catalogItemRelations },

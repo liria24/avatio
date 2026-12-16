@@ -3,44 +3,64 @@ import type { AppConfig, WritableAppConfig } from '@avatio/core/contracts'
 export const useAdmin = () => {
     const { t } = useI18n()
     const toast = useToast()
+    const client = useAuthClient()
 
     const defineAction =
-        <T extends object>(cfg: {
-            url: (p: T) => string
-            method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
-            body?: (p: T) => Record<string, unknown>
-            headers?: (p: T) => Record<string, string>
-            ok?: string | ((p: T) => string)
-            err: string
-            log: string
-            summary?: boolean
-        }) =>
+        <T extends object>(
+            cfg: {
+                ok?: string | ((p: T) => string)
+                err: string
+                log: string
+                summary?: boolean
+            } & (
+                | { run: (p: T) => Promise<unknown> }
+                | {
+                      url: (p: T) => string
+                      method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+                      body?: (p: T) => Record<string, unknown>
+                      headers?: (p: T) => Record<string, string>
+                  }
+            ),
+        ) =>
         async (params: T & { onSuccess?: () => void }) => {
-            await $fetch(cfg.url(params as T), {
-                method: cfg.method ?? 'PATCH',
-                body: cfg.body?.(params as T),
-                headers: cfg.headers?.(params as T),
-                onResponse({ response }) {
-                    if (!response.ok) return
-                    if (cfg.ok)
-                        toast.add({
-                            title: typeof cfg.ok === 'function' ? cfg.ok(params as T) : cfg.ok,
-                            color: 'success',
-                        })
-                    if (cfg.summary) void refreshNuxtData('admin-summary')
-                    params.onSuccess?.()
-                },
-                onResponseError({ error }) {
-                    console.error(cfg.log, error)
-                    toast.add({ title: cfg.err, color: 'error' })
-                },
-            })
+            try {
+                if ('run' in cfg) await cfg.run(params)
+                else
+                    await $fetch(cfg.url(params), {
+                        method: cfg.method ?? 'PATCH',
+                        body: cfg.body?.(params),
+                        headers: cfg.headers?.(params),
+                    })
+                if (cfg.ok)
+                    toast.add({
+                        title: typeof cfg.ok === 'function' ? cfg.ok(params) : cfg.ok,
+                        color: 'success',
+                    })
+                if (cfg.summary) void refreshNuxtData('admin-summary')
+                params.onSuccess?.()
+            } catch (error) {
+                console.error(cfg.log, error)
+                toast.add({ title: cfg.err, color: 'error' })
+            }
         }
 
     const feedbackAction = (isClosed: boolean) =>
-        defineAction<{ feedbackId: number }>({
-            url: ({ feedbackId }) => `/api/admin/feedbacks/${feedbackId}`,
-            body: () => ({ isClosed }),
+        defineAction<{ feedbackId: string; revision: number }>({
+            run: ({ feedbackId, revision }) =>
+                callAuth(
+                    client,
+                    (c) =>
+                        c.feedback.feedback.transition({
+                            id: feedbackId,
+                            revision,
+                            state: isClosed ? 'closed' : 'open',
+                        }),
+                    t(
+                        isClosed
+                            ? 'toast.admin.feedbackCloseFailed'
+                            : 'toast.admin.feedbackOpenFailed',
+                    ),
+                ),
             summary: true,
             ok: t(isClosed ? 'toast.admin.feedbackClosed' : 'toast.admin.feedbackOpened'),
             err: t(isClosed ? 'toast.admin.feedbackCloseFailed' : 'toast.admin.feedbackOpenFailed'),
@@ -50,11 +70,27 @@ export const useAdmin = () => {
     return {
         resolveReport: defineAction<{
             type: 'setup' | 'user' | 'item'
-            id: number
+            id: string
+            revision: number
             isResolved?: boolean
         }>({
-            url: ({ type, id }) => `/api/admin/reports/${type}/${id}`,
-            body: ({ isResolved }) => ({ isResolved: isResolved ?? true }),
+            run: ({ type, id, revision, isResolved }) =>
+                callAuth<unknown>(
+                    client,
+                    (c) => {
+                        const target = {
+                            item: c.feedback.itemReport,
+                            setup: c.feedback.setupReport,
+                            user: c.feedback.userReport,
+                        }[type]
+                        return target.transition({
+                            id,
+                            revision,
+                            state: (isResolved ?? true) ? 'resolved' : 'open',
+                        })
+                    },
+                    t('toast.admin.error'),
+                ),
             summary: true,
             ok: ({ isResolved }) =>
                 t(

@@ -1,13 +1,40 @@
 <script lang="ts" setup>
 const { closeFeedback, openFeedback } = useAdmin()
+const client = useAuthClient()
 const filter = ref(['open'])
 const statusFilter = dualFilter(filter, 'open', 'closed', 'open', 'closed')
-const { data, refresh } = await useFetch('/api/admin/feedbacks', {
-    dedupe: 'defer',
-    query: computed(() => ({ status: statusFilter.value ?? 'all' })),
-})
-const toggleFeedback = (feedbackId: number, isClosed: boolean) =>
-    (isClosed ? openFeedback : closeFeedback)({ feedbackId, onSuccess: () => refresh() })
+const { data, refresh } = await useAsyncData(
+    'admin-feedbacks',
+    async () => {
+        if (!client) return []
+        const state = statusFilter.value
+        return (
+            await callAuth(
+                client,
+                (c) =>
+                    c.feedback.feedback.list({
+                        filters: state
+                            ? [{ field: 'state', operator: 'eq', value: state }]
+                            : undefined,
+                        orderBy: { field: 'createdAt', direction: 'desc' },
+                        limit: 100,
+                    }),
+                'Failed to load feedbacks.',
+            )
+        ).records
+    },
+    {
+        server: false,
+        watch: [statusFilter],
+        default: () => [],
+    },
+)
+const toggleFeedback = (feedbackId: string, revision: number, isClosed: boolean) =>
+    (isClosed ? openFeedback : closeFeedback)({
+        feedbackId,
+        revision,
+        onSuccess: () => refresh(),
+    })
 
 useSeo({ title: 'Admin - Feedbacks' })
 </script>
@@ -54,10 +81,12 @@ useSeo({ title: 'Admin - Feedbacks' })
                 <div v-for="fb in data" :key="fb.id" class="text-muted flex flex-col gap-1 text-xs">
                     <div class="flex items-center gap-1">
                         <Icon
-                            :name="fb.isClosed ? 'lucide:circle-slash' : 'lucide:circle-dot'"
+                            :name="
+                                fb.state === 'closed' ? 'lucide:circle-slash' : 'lucide:circle-dot'
+                            "
                             size="18"
                             class="m-0.75"
-                            :class="fb.isClosed ? 'text-purple-400' : 'text-success'"
+                            :class="fb.state === 'closed' ? 'text-purple-400' : 'text-success'"
                         />
                         <NuxtTime
                             :datetime="fb.createdAt"
@@ -73,13 +102,17 @@ useSeo({ title: 'Admin - Feedbacks' })
                         <UDropdownMenu
                             :items="[
                                 {
-                                    icon: fb.isClosed ? 'lucide:circle-dot' : 'lucide:circle-slash',
+                                    icon:
+                                        fb.state === 'closed'
+                                            ? 'lucide:circle-dot'
+                                            : 'lucide:circle-slash',
                                     label: $t(
-                                        fb.isClosed
+                                        fb.state === 'closed'
                                             ? 'admin.feedbacks.open'
                                             : 'admin.feedbacks.close',
                                     ),
-                                    onSelect: () => toggleFeedback(fb.id, fb.isClosed),
+                                    onSelect: () =>
+                                        toggleFeedback(fb.id, fb.revision, fb.state === 'closed'),
                                 },
                             ]"
                         >

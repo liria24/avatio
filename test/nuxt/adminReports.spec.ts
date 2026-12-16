@@ -28,7 +28,8 @@ mockNuxtImport('useI18n', () => () => ({ t: (k: string) => k, locale: ref('ja') 
 const requests: Array<{ type: 'user' | 'setup' | 'item'; query: URLSearchParams }> = []
 let responseMode: 'data' | 'empty' | 'error' = 'data'
 const userReport = {
-    id: 12,
+    id: '12',
+    revision: 0,
     count: 45,
     createdAt: '2026-09-20T00:00:00.000Z',
     spam: true,
@@ -37,7 +38,7 @@ const userReport = {
     badImage: false,
     other: false,
     comment: 'Reported comment',
-    isResolved: false,
+    state: 'open' as const,
     reportee: {
         id: 'reported-user',
         username: 'reported',
@@ -241,9 +242,13 @@ describe('Admin reports UI', () => {
         expect(mocks.resolveReport).not.toHaveBeenCalled()
         s.page.value = 2
         await nextTick()
-        s.resolve(userReport.id, true)
+        s.resolve(userReport.id, userReport.revision, true)
         expect(mocks.resolveReport).toHaveBeenCalledWith(
-            expect.objectContaining({ id: userReport.id, isResolved: true }),
+            expect.objectContaining({
+                id: userReport.id,
+                revision: userReport.revision,
+                isResolved: true,
+            }),
         )
         mocks.resolveReport.mock.calls.at(-1)?.[0].onSuccess()
         expect(s.page.value).toBe(1)

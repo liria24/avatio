@@ -8,10 +8,11 @@ interface ReportActor {
     image: string | null
 }
 interface ReportBase {
-    id: number
+    id: string
+    revision: number
     createdAt: string
     comment: string | null
-    isResolved: boolean
+    state: 'open' | 'resolved'
     reporter: ReportActor
 }
 interface ModerationFlags {
@@ -43,7 +44,7 @@ const props = defineProps<{
     setupActions: (report: SetupReport) => DropdownMenuItem[][]
     itemActions: (report: ItemReport) => DropdownMenuItem[][]
 }>()
-const emit = defineEmits<{ resolve: [id: number, isResolved: boolean] }>()
+const emit = defineEmits<{ resolve: [id: string, revision: number, isResolved: boolean] }>()
 
 const reasonLabels = {
     user: {
@@ -111,11 +112,13 @@ const setupPath = useSetupPath()
             <template #header>
                 <AdminReportHeader
                     :id="c.report.id"
-                    :is-resolved="c.report.isResolved"
+                    :is-resolved="c.report.state === 'resolved'"
                     :created-at="c.report.createdAt"
                     :reporter="c.report.reporter"
                     :actions="c.actions"
-                    @resolve="(id, isResolved) => emit('resolve', id, isResolved)"
+                    @resolve="
+                        (id, isResolved) => emit('resolve', id, c.report.revision, isResolved)
+                    "
                 />
             </template>
 

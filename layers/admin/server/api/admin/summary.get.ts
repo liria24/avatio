@@ -3,11 +3,11 @@ import { count, eq } from 'drizzle-orm'
 
 export default adminEventHandler(async ({ db }) => {
     const [fb, items, ir, sr, ur] = await Promise.all([
-        db.select({ count: count() }).from(feedbacks).where(eq(feedbacks.isClosed, false)),
+        db.select({ count: count() }).from(feedbacks).where(eq(feedbacks.state, 'open')),
         db.select({ count: count() }).from(catalogItems),
-        db.select({ count: count() }).from(itemReports).where(eq(itemReports.isResolved, false)),
-        db.select({ count: count() }).from(setupReports).where(eq(setupReports.isResolved, false)),
-        db.select({ count: count() }).from(userReports).where(eq(userReports.isResolved, false)),
+        db.select({ count: count() }).from(itemReports).where(eq(itemReports.state, 'open')),
+        db.select({ count: count() }).from(setupReports).where(eq(setupReports.state, 'open')),
+        db.select({ count: count() }).from(userReports).where(eq(userReports.state, 'open')),
     ])
     return {
         feedbackOpenCount: fb[0]?.count ?? 0,

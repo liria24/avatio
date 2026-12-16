@@ -1,46 +1,54 @@
+import { APIError } from 'better-auth/api'
 import type { H3Event } from 'nitro/h3'
 
-const resolveClientIp = (event: H3Event): string | undefined => {
-    const cfIp = getHeader(event, 'cf-connecting-ip')?.trim()
+const resolveClientIpFromHeaders = (headers: Headers): string => {
+    const cfIp = headers.get('cf-connecting-ip')?.trim()
     if (cfIp) return cfIp
-    if (!import.meta.dev) return undefined
-    const xff = getHeader(event, 'x-forwarded-for')?.split(',')[0]?.trim()
-    if (xff) return xff
-    const realIp = getHeader(event, 'x-real-ip')?.trim()
-    if (realIp) return realIp
-    return getRequestIP(event) || '127.0.0.1'
+    if (!import.meta.dev) return 'missing-ip'
+    return (
+        headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+        headers.get('x-real-ip')?.trim() ||
+        '127.0.0.1'
+    )
 }
 
-export const getFingerprint = async (eventArg?: H3Event) => {
-    const event = eventArg ?? useEvent()
-    const ip = resolveClientIp(event) ?? 'missing-ip'
+const resolveFingerprintSecret = (event?: H3Event, fallbackSecret?: string) => {
+    if (fallbackSecret) return fallbackSecret
     let secret = getRuntimeEnvString('NUXT_BETTER_AUTH_SECRET', event)
     if (!secret && import.meta.dev) {
-        const configSecret = useRuntimeConfig().betterAuthSecret
-        secret =
-            typeof configSecret === 'string' && configSecret
-                ? configSecret
-                : 'dev-local-fingerprint-secret'
+        try {
+            const configSecret = useRuntimeConfig().betterAuthSecret
+            if (typeof configSecret === 'string' && configSecret) secret = configSecret
+        } catch {
+            // Standalone runtimes outside Nitro do not provide runtime config.
+        }
+        secret ||= 'dev-local-fingerprint-secret'
     }
-    if (!secret)
-        throw serverError.internalServerError({
-            log: { tag: 'fingerprint', message: 'NUXT_BETTER_AUTH_SECRET is unavailable.' },
-        })
+    return secret
+}
 
-    const encoder = new TextEncoder()
-    const cryptoKey = await crypto.subtle.importKey(
+export const getFingerprintFromHeaders = async (
+    headers: Headers,
+    options?: { event?: H3Event | null; fallbackSecret?: string },
+) => {
+    const secret = resolveFingerprintSecret(options?.event ?? undefined, options?.fallbackSecret)
+    if (!secret)
+        throw new APIError('INTERNAL_SERVER_ERROR', {
+            message: 'Fingerprint secret is unavailable.',
+        })
+    const key = await crypto.subtle.importKey(
         'raw',
-        encoder.encode(secret),
+        new TextEncoder().encode(secret),
         { name: 'HMAC', hash: 'SHA-256' },
         false,
         ['sign'],
     )
-    const signature = await crypto.subtle.sign(
+    const sig = await crypto.subtle.sign(
         'HMAC',
-        cryptoKey,
-        encoder.encode(`avatio:fingerprint:v1:${ip}`),
+        key,
+        new TextEncoder().encode(`avatio:fingerprint:v1:${resolveClientIpFromHeaders(headers)}`),
     )
-    return [...new Uint8Array(signature)]
+    return [...new Uint8Array(sig)]
         .slice(0, 16)
         .map((b) => b.toString(16).padStart(2, '0'))
         .join('')
