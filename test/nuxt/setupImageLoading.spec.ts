@@ -69,6 +69,16 @@ describe('Setup list image loading', () => {
             props: { src: '/pending.png' },
             attrs: { width: 1200, height: 800 },
         })
+        const skeleton = wrapper.find('.setup-skeleton')
+        expect(skeleton.exists()).toBe(true)
+        expect(skeleton.attributes('role')).toBe('presentation')
+        expect(skeleton.attributes('aria-hidden')).toBe('true')
+        expect(skeleton.attributes('aria-busy')).toBeUndefined()
+        expect(skeleton.attributes('aria-live')).toBeUndefined()
+        expect(skeleton.attributes('aria-label')).toBeUndefined()
+        expect(skeleton.classes()).not.toContain('animate-none')
+        expect(skeleton.classes()).toContain('motion-reduce:animate-none')
+        expect(wrapper.find('img').attributes('decoding')).toBe('async')
         const old = wrapper.find('img').element
         Object.defineProperties(old, {
             complete: { configurable: true, value: true },
@@ -77,7 +87,7 @@ describe('Setup list image loading', () => {
         vi.useFakeTimers()
         await wrapper.find('img').trigger('load')
         expect(wrapper.attributes('data-state')).toBe('revealing')
-        await vi.advanceTimersByTimeAsync(200)
+        await vi.advanceTimersByTimeAsync(140)
         expect([
             wrapper.attributes('data-state'),
             wrapper.find('.setup-skeleton').exists(),
@@ -134,17 +144,55 @@ describe('Setup list image loading', () => {
             width: '1200',
             height: '800',
             loading: 'eager',
+            decoding: 'async',
             fetchpriority: 'high',
+            sizes: '(max-width: 639px) 50vw, (max-width: 767px) 50vw, (max-width: 1023px) 33vw, 348px',
         })
         expect(img.attributes('src')).toContain('image-test.png')
         expect(img.attributes('srcset')).toContain('image-test.png')
+        expect(img.attributes('srcset')).not.toMatch(/\b[12]w\b/)
         expect(img.attributes('src')).not.toMatch(/^data:/)
-        await card.setProps({ index: 2 })
+        await card.setProps({ index: 5 })
+        expect([img.attributes('loading'), img.attributes('fetchpriority')]).toEqual([
+            'eager',
+            undefined,
+        ])
+        await card.setProps({ index: 6 })
         expect([img.attributes('loading'), img.attributes('fetchpriority')]).toEqual([
             'lazy',
             undefined,
         ])
+        await card.setProps({
+            setup: {
+                ...setup,
+                images: [{ ...setup.images[0]!, width: 1000, height: 2000 }],
+            },
+        })
+        expect(img.attributes('height')).toBe('1250')
         card.unmount()
+
+        const avatarCard = await mountSuspended(SetupLink, {
+            props: {
+                setup: {
+                    ...setup,
+                    user: { ...setup.user, image: '/avatar.png' },
+                },
+                index: 0,
+            },
+            global: {
+                stubs: {
+                    PopoverUser: slotStub('span'),
+                    NuxtTime: true,
+                    UTooltip: tooltipStub,
+                },
+            },
+        })
+        const avatarImg = avatarCard.findAll('img').at(1)
+        expect(avatarImg?.attributes()).toMatchObject({
+            loading: 'lazy',
+            decoding: 'async',
+        })
+        avatarCard.unmount()
     })
 
     it('shows skeleton for eager images without revealing delay and renders truncated username instead of relative time', async () => {
@@ -238,8 +286,9 @@ describe('Setup list image loading', () => {
             method: 'GET',
             handler: async (event) => {
                 const url = new URL(event.node?.req.url ?? '/', 'http://localhost')
-                const [page, q] = [
+                const [page, limit, q] = [
                     Number(url.searchParams.get('page')),
+                    Number(url.searchParams.get('limit')) || 12,
                     url.searchParams.get('q') ?? '',
                 ]
                 requests.push(page)
@@ -250,7 +299,7 @@ describe('Setup list image loading', () => {
                 }
                 return {
                     data: [{ id: `${q === 'pagination-check' ? '' : `${q}-`}page-${page}` }],
-                    pagination: paginationMeta(page, 24, 72),
+                    pagination: paginationMeta(page, limit, limit * 3),
                 }
             },
         })
@@ -270,7 +319,7 @@ describe('Setup list image loading', () => {
             }),
         )
         await list!.refresh()
-        expect(list!.pagination.value?.limit).toBe(24)
+        expect(list!.pagination.value?.limit).toBe(12)
         await Promise.all([list!.loadMore(), list!.loadMore()])
         expect([list!.setups.value.map((s) => s.id), requests, appended]).toEqual([
             ['page-1', 'page-2'],

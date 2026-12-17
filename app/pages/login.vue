@@ -1,6 +1,5 @@
 <script setup lang="ts">
 const { t } = useI18n()
-definePageMeta({ auth: 'guest' })
 useSeo({
     title: t('login'),
     description: t('modal.login.title'),

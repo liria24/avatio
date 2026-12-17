@@ -110,6 +110,7 @@ export const getFileStorage = (): FileStorage => {
                 new Blob([new Uint8Array(fetched.bytes)], { type: fetched.contentType }),
                 {
                     contentType: fetched.contentType,
+                    cacheControl: IMMUTABLE_IMAGE_CACHE_CONTROL,
                 },
             )
             return { key: destinationKey, url: await files.url(destinationKey) }
