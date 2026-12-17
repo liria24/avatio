@@ -7,11 +7,16 @@ const signInEmail = useSignIn('email')
 const signInSocial = useSignIn('social')
 const signUpEmail = useSignUp('email')
 const route = useRoute()
+const localePath = useLocalePath()
 const register = ref(false)
 const { public: publicConfig } = useRuntimeConfig()
 const targetUrl = computed(() => {
-    const raw = callbackURL || route.path
-    return isSafeInternalRedirect(raw) ? raw : '/'
+    const homePath = localePath({ path: '/' })
+    const queryRedirect =
+        typeof route.query.redirect === 'string' ? route.query.redirect : undefined
+    const defaultTarget = route.path === localePath({ path: '/login' }) ? homePath : route.fullPath
+    const raw = callbackURL || queryRedirect || defaultTarget
+    return isSafeInternalRedirect(raw) ? raw : homePath
 })
 
 const emailLoginSchema = z.object({

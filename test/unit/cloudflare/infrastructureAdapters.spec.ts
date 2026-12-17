@@ -55,7 +55,10 @@ describe('Cloudflare infrastructure adapters', () => {
         expect(upload).toHaveBeenCalledWith(
             'avatar/user image.jpg',
             expect.anything(),
-            expect.objectContaining({ contentType: 'image/jpeg' }),
+            expect.objectContaining({
+                contentType: 'image/jpeg',
+                cacheControl: 'public, max-age=31536000, immutable',
+            }),
         )
     })
 })

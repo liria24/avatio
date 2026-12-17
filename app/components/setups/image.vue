@@ -9,7 +9,7 @@ const state = ref<'loading' | 'revealing' | 'ready' | 'error'>(initialState())
 const motion = useSharedReducedMotion()
 let mounted = false
 
-const { start, stop } = useTimeoutFn(() => (state.value = 'ready'), 180, { immediate: false })
+const { start, stop } = useTimeoutFn(() => (state.value = 'ready'), 140, { immediate: false })
 const finish = () => {
     stop()
     state.value = 'ready'
@@ -72,12 +72,17 @@ watch(motion, (v) => v === 'reduce' && state.value === 'revealing' && finish())
         <USkeleton
             v-if="state === 'loading' || state === 'revealing'"
             as="span"
+            role="presentation"
             aria-hidden="true"
-            class="setup-skeleton pointer-events-none absolute inset-0 animate-none overflow-hidden rounded-[inherit]"
+            :aria-busy="undefined"
+            :aria-live="undefined"
+            :aria-label="undefined"
+            class="setup-skeleton pointer-events-none absolute inset-0 rounded-[inherit] motion-reduce:animate-none"
         />
         <NuxtImg
             :key="src"
             ref="image"
+            decoding="async"
             v-bind="$attrs"
             :src
             :width="attrs.width as string | number | undefined"
@@ -99,30 +104,6 @@ watch(motion, (v) => v === 'reduce' && state.value === 'revealing' && finish())
 </template>
 
 <style scoped>
-.setup-image {
-    isolation: isolate;
-}
-.setup-skeleton {
-    background-color: color-mix(
-        in oklch,
-        var(--dominant-color, var(--ui-bg-elevated)),
-        var(--ui-bg-elevated) 82%
-    );
-    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ui-border-muted) 55%, transparent);
-}
-.setup-skeleton::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    transform: translateX(-100%);
-    background-image: linear-gradient(
-        105deg,
-        transparent 25%,
-        color-mix(in oklch, var(--ui-bg-accented) 75%, transparent) 50%,
-        transparent 75%
-    );
-    animation: setup-skeleton-shimmer 1.6s ease-in-out infinite;
-}
 .setup-image-content {
     color: transparent;
     opacity: 1;
@@ -132,24 +113,17 @@ watch(motion, (v) => v === 'reduce' && state.value === 'revealing' && finish())
     opacity: 0;
 }
 [data-state='revealing'] > .setup-image-content {
-    animation: setup-image-reveal 180ms ease-out;
+    animation: setup-image-reveal 140ms ease-out;
 }
 [data-state='revealing'] > .setup-skeleton {
-    animation: setup-skeleton-hide 180ms ease-out forwards;
-}
-@keyframes setup-skeleton-shimmer {
-    to {
-        transform: translateX(100%);
-    }
+    animation: setup-skeleton-hide 140ms ease-out forwards;
 }
 @keyframes setup-image-reveal {
     from {
         opacity: 0;
-        filter: blur(4px);
     }
     to {
         opacity: 1;
-        filter: blur(0);
     }
 }
 @keyframes setup-skeleton-hide {
@@ -158,10 +132,6 @@ watch(motion, (v) => v === 'reduce' && state.value === 'revealing' && finish())
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    .setup-skeleton::after {
-        animation: none;
-        opacity: 0;
-    }
     [data-state='revealing'] > .setup-image-content,
     [data-state='revealing'] > .setup-skeleton {
         animation: none;

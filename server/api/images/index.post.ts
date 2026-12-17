@@ -155,6 +155,7 @@ export default authedSessionEventHandler(async ({ event, session, db }) => {
     const uploaded = await storage
         .upload(objectKey, cleanBlob, {
             contentType,
+            cacheControl: IMMUTABLE_IMAGE_CACHE_CONTROL,
             metadata: {
                 uploaderId: session.user.id,
                 scope: path,
