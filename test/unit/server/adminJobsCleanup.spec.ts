@@ -6,9 +6,15 @@ type CleanupDbRows = {
     setupDraftImages?: { objectKey: string }[]
     users?: { image: string | null }[]
 }
-type RuntimeGlobal = typeof globalThis & { __env__?: Partial<Record<string, string>> }
+type RuntimeGlobal = typeof globalThis & {
+    __env__?: {
+        STAGE?: string
+        R2_PUBLIC_BASE_URL?: string
+        LIRIA_OIDC?: { getToken: () => Promise<string> }
+    }
+}
 
-const [publicBaseUrl, discordEndpoint] = ['https://cdn.example.com', 'https://discord.example.com']
+const publicBaseUrl = 'https://cdn.example.com'
 const [oldDate, recentDate] = [
     Date.parse('2026-06-05T00:00:00.000Z'),
     Date.parse('2026-06-07T10:00:00.000Z'),
@@ -18,6 +24,7 @@ const runtimeGlobal = globalThis as RuntimeGlobal
 const log = { error: vi.fn(), info: vi.fn(), warn: vi.fn() }
 const storage = { copy: vi.fn(), delete: vi.fn(), listAll: vi.fn(), url: vi.fn() }
 const discordFetch = vi.fn()
+const oidcGetToken = vi.fn()
 const defaultUrl = async (key: string) => {
     const base = runtimeGlobal.__env__?.R2_PUBLIC_BASE_URL ?? process.env.R2_PUBLIC_BASE_URL
     if (!base) throw new Error('Storage URL is unavailable')
@@ -37,12 +44,15 @@ const arrange = ({
     setupObjects?: StorageObject[]
     avatarObjects?: StorageObject[]
 }) => {
-    discordFetch.mockResolvedValue({ ok: true, status: 200 })
+    discordFetch.mockResolvedValue({ ok: true, status: 202 })
     for (const [k, v] of Object.entries({
         logger: () => log,
         createAuditLog: vi.fn(),
         fetch: discordFetch,
-        getRuntimeEnvString: (name: string) => runtimeGlobal.__env__?.[name] ?? process.env[name],
+        getRuntimeEnvString: (name: string) => {
+            const val = runtimeGlobal.__env__?.[name as keyof NonNullable<RuntimeGlobal['__env__']>]
+            return typeof val === 'string' ? val : process.env[name]
+        },
         useRuntimeConfig: () => ({ cloudflare: {} }),
         useServerFiles: () => storage,
         useDB: () => ({
@@ -70,10 +80,12 @@ describe('runCleanupJob', () => {
         Object.assign(process.env, {
             R2_PUBLIC_BASE_URL: publicBaseUrl,
             STAGE: 'production',
-            LIRIA_DISCORD_ENDPOINT: `${discordEndpoint}/`,
-            LIRIA_DISCORD_ACCESS_TOKEN: 'test-token',
         })
-        runtimeGlobal.__env__ = { STAGE: 'production' }
+        oidcGetToken.mockReset().mockResolvedValue('oidc-jwt')
+        runtimeGlobal.__env__ = {
+            STAGE: 'production',
+            LIRIA_OIDC: { getToken: oidcGetToken },
+        }
         discordFetch.mockReset().mockResolvedValue(undefined)
         for (const fn of [
             storage.copy,
@@ -90,12 +102,7 @@ describe('runCleanupJob', () => {
         vi.useRealTimers()
         vi.resetModules()
         vi.unstubAllGlobals()
-        for (const k of [
-            'R2_PUBLIC_BASE_URL',
-            'STAGE',
-            'LIRIA_DISCORD_ENDPOINT',
-            'LIRIA_DISCORD_ACCESS_TOKEN',
-        ] as const)
+        for (const k of ['R2_PUBLIC_BASE_URL', 'STAGE'] as const)
             Reflect.deleteProperty(process.env, k)
         delete runtimeGlobal.__env__
     })
@@ -212,14 +219,25 @@ describe('runCleanupJob', () => {
             totalProcessed: 2,
             backupFailures: [{ key: 'setup/backup-failed.jpg', error: 'copy failed' }],
         })
-        expect(discordFetch).toHaveBeenCalledWith(`${discordEndpoint}/admin/message`, {
+        expect(discordFetch).toHaveBeenCalledWith('https://discord.liria.me/v1/notify', {
             method: 'POST',
-            headers: { Authorization: 'Bearer test-token', 'content-type': 'application/json' },
-            body: expect.stringContaining('Avatio Data Cleanup [production]'),
+            headers: { Authorization: 'Bearer oidc-jwt', 'content-type': 'application/json' },
+            body: expect.any(String),
             signal: expect.any(AbortSignal),
             redirect: 'error',
         })
+        const firstCallInit = discordFetch.mock.calls[0]?.[1] as { body?: string } | undefined
+        const sentPayload = JSON.parse(firstCallInit?.body ?? '') as Record<string, unknown>
+        expect(sentPayload).toMatchObject({
+            topic: 'cleanup',
+            severity: 'warning',
+            title: 'Avatio Data Cleanup [production]',
+            body: 'Cleanup completed.',
+            url: 'https://avatio.me/admin',
+        })
 
+        runtimeGlobal.__env__ = { STAGE: 'production' }
+        discordFetch.mockClear()
         arrange({ setupObjects: [obj('setup/deleted.jpg'), obj('setup/delete-failed.jpg')] })
         storage.copy.mockResolvedValue(undefined)
         storage.delete.mockResolvedValue({
@@ -231,6 +249,7 @@ describe('runCleanupJob', () => {
             failedDeletes: [{ key: 'setup/delete-failed.jpg', error: 'delete failed' }],
             totalProcessed: 2,
         })
+        expect(discordFetch).not.toHaveBeenCalled()
         expect(log.error).toHaveBeenCalledWith(
             'Failed to delete image:',
             'setup/delete-failed.jpg',

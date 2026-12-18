@@ -220,6 +220,8 @@ export const auditActionTypeSchema = z.enum([
     'image_move',
     'image_delete',
     'image_cleanup',
+    'discord_admin_sync',
+    'discord_unlink',
 ])
 export type AuditActionType = z.infer<typeof auditActionTypeSchema>
 

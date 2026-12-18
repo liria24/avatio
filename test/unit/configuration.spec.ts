@@ -7,7 +7,7 @@ const valid = {
 }
 
 describe('stage configuration', () => {
-    it('enforces stage names, canonical secret names, redacted errors, optional proxy, and paired Discord settings', () => {
+    it('enforces stage names, canonical secret names, redacted errors, optional proxy, and paired Discord OAuth settings', () => {
         expect(() => parseAvatioStage('')).toThrow()
         expect(() => parseAvatioStage('preview')).toThrow()
         expect([
@@ -43,28 +43,47 @@ describe('stage configuration', () => {
         }
         expect(validateSecrets({ ...valid, NUXT_APP_SECRET: 'x'.repeat(32) }).success).toBe(true)
 
-        const unpaired = validateSecrets({
+        const unpairedId = validateSecrets({
             ...valid,
             BOOTH_PROXY_URL: 'https://booth-proxy.example.com',
-            LIRIA_DISCORD_ENDPOINT: 'https://discord.example.com',
+            DISCORD_CLIENT_ID: 'discord-client-id',
         })
-        expect(unpaired.success).toBe(false)
-        if (!unpaired.success)
-            expect(unpaired.issues).toContainEqual({
-                name: 'LIRIA_DISCORD_ACCESS_TOKEN',
-                reason: 'must be configured together with the Discord integration counterpart',
+        expect(unpairedId.success).toBe(false)
+        if (!unpairedId.success)
+            expect(unpairedId.issues).toContainEqual({
+                name: 'DISCORD_CLIENT_SECRET',
+                reason: 'must be configured together with the Discord OAuth counterpart',
             })
+
+        const unpairedSecret = validateSecrets({
+            ...valid,
+            DISCORD_CLIENT_SECRET: 'discord-client-secret',
+        })
+        expect(unpairedSecret.success).toBe(false)
+        if (!unpairedSecret.success)
+            expect(unpairedSecret.issues).toContainEqual({
+                name: 'DISCORD_CLIENT_ID',
+                reason: 'must be configured together with the Discord OAuth counterpart',
+            })
+
+        expect(
+            validateSecrets({
+                ...valid,
+                DISCORD_CLIENT_ID: 'discord-client-id',
+                DISCORD_CLIENT_SECRET: 'discord-client-secret',
+            }).success,
+        ).toBe(true)
 
         expect(validateSecrets(valid, 'development').success).toBe(true)
         const missingProd = validateSecrets(valid, 'production')
         expect(missingProd.success).toBe(false)
         if (!missingProd.success)
-            expect(missingProd.issues.map((i) => i.name)).toEqual(
-                expect.arrayContaining([
-                    'BOOTH_PROXY_URL',
-                    'LIRIA_DISCORD_ENDPOINT',
-                    'LIRIA_DISCORD_ACCESS_TOKEN',
-                ]),
-            )
+            expect(missingProd.issues.map((i) => i.name)).toEqual(['BOOTH_PROXY_URL'])
+        expect(
+            validateSecrets(
+                { ...valid, BOOTH_PROXY_URL: 'https://booth-proxy.example.com' },
+                'production',
+            ).success,
+        ).toBe(true)
     })
 })

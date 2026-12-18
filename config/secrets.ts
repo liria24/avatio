@@ -16,14 +16,14 @@ export const secretDefinitions = [
         purpose: 'Nuxt app secret for OG image URL signing',
     },
     {
-        key: 'LIRIA_DISCORD_ENDPOINT',
+        key: 'DISCORD_CLIENT_ID',
         required: false,
-        purpose: 'Optional Discord integration endpoint',
+        purpose: 'Optional admin-only Discord OAuth client ID',
     },
     {
-        key: 'LIRIA_DISCORD_ACCESS_TOKEN',
+        key: 'DISCORD_CLIENT_SECRET',
         required: false,
-        purpose: 'Optional Discord integration credential',
+        purpose: 'Optional admin-only Discord OAuth client secret',
     },
     {
         key: 'CLOUDFLARE_ANALYTICS_READ_TOKEN',
@@ -51,13 +51,7 @@ export type AvatioSecretName = (typeof secretDefinitions)[number]['key']
 
 const stageRequiredSecrets: Record<AvatioStage, readonly AvatioSecretName[]> = {
     development: ['NUXT_BETTER_AUTH_SECRET', 'TWITTER_CLIENT_SECRET'],
-    production: [
-        'NUXT_BETTER_AUTH_SECRET',
-        'TWITTER_CLIENT_SECRET',
-        'BOOTH_PROXY_URL',
-        'LIRIA_DISCORD_ENDPOINT',
-        'LIRIA_DISCORD_ACCESS_TOKEN',
-    ],
+    production: ['NUXT_BETTER_AUTH_SECRET', 'TWITTER_CLIENT_SECRET', 'BOOTH_PROXY_URL'],
 }
 
 export const getRequiredSecretsForStage = (stage: AvatioStage): readonly AvatioSecretName[] =>
@@ -76,24 +70,19 @@ const avatioSecretsSchema = z
         NUXT_APP_SECRET: optionalNonEmpty.pipe(
             z.string().min(32, 'must contain at least 32 characters').optional(),
         ),
-        LIRIA_DISCORD_ENDPOINT: optionalNonEmpty.pipe(z.url('must be a valid URL').optional()),
-        LIRIA_DISCORD_ACCESS_TOKEN: optionalNonEmpty,
+        DISCORD_CLIENT_ID: optionalNonEmpty,
+        DISCORD_CLIENT_SECRET: optionalNonEmpty,
         CLOUDFLARE_ANALYTICS_READ_TOKEN: optionalNonEmpty,
         GOOGLE_SEARCH_CONSOLE_CLIENT_ID: optionalNonEmpty,
         GOOGLE_SEARCH_CONSOLE_CLIENT_SECRET: optionalNonEmpty,
         GOOGLE_SEARCH_CONSOLE_REFRESH_TOKEN: optionalNonEmpty,
     })
     .superRefine((value, context) => {
-        if (Boolean(value.LIRIA_DISCORD_ENDPOINT) === Boolean(value.LIRIA_DISCORD_ACCESS_TOKEN))
-            return
+        if (Boolean(value.DISCORD_CLIENT_ID) === Boolean(value.DISCORD_CLIENT_SECRET)) return
         context.addIssue({
             code: 'custom',
-            path: [
-                value.LIRIA_DISCORD_ENDPOINT
-                    ? 'LIRIA_DISCORD_ACCESS_TOKEN'
-                    : 'LIRIA_DISCORD_ENDPOINT',
-            ],
-            message: 'must be configured together with the Discord integration counterpart',
+            path: [value.DISCORD_CLIENT_ID ? 'DISCORD_CLIENT_SECRET' : 'DISCORD_CLIENT_ID'],
+            message: 'must be configured together with the Discord OAuth counterpart',
         })
     })
 

@@ -3,6 +3,7 @@ import type {
     D1Database,
     ImagesBinding,
     KVNamespace,
+    OidcTokenBinding,
     Queue,
     R2Bucket,
     RateLimit,
@@ -22,6 +23,7 @@ export type AvatioWorkerEnv = Partial<Record<AvatioSecretName, string>> & {
     AI: Parameters<typeof createWorkersAiCapabilities>[0]['binding']
     IMAGES: ImagesBinding
     EMAIL: SendEmail
+    LIRIA_OIDC?: OidcTokenBinding
     RATE_LIMIT_USER_ACTION: RateLimit
     RATE_LIMIT_IMAGE: RateLimit
     RATE_LIMIT_DRAFT: RateLimit

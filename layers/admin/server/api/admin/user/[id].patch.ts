@@ -66,6 +66,13 @@ export default adminEventHandler(async ({ db, event, session }) => {
         })
     }
 
+    const roleChanged = body.role != null && currentUser.role !== body.role
+    const effectiveRole = body.role ?? currentUser.role
+    const banChanged =
+        (body.ban === true && !currentUser.banned) ||
+        (body.ban === false && Boolean(currentUser.banned))
+    const shouldSyncDiscordAdmins = roleChanged || (banChanged && effectiveRole === 'admin')
+
     if (body.revokeUserSessions) {
         await auth.revokeUserSessions({ headers, body: { userId } })
         await createAuditLog(db, {
@@ -75,7 +82,7 @@ export default adminEventHandler(async ({ db, event, session }) => {
             targetId: userId,
         })
     }
-    if (body.role != null && currentUser.role !== body.role) {
+    if (roleChanged && body.role) {
         await auth.setRole({ headers, body: { userId, role: body.role } })
         await createAuditLog(db, {
             userId: session.user.id,
@@ -117,5 +124,6 @@ export default adminEventHandler(async ({ db, event, session }) => {
             await notify('user_unbanned', 'unbanned')
         }
     }
+    if (shouldSyncDiscordAdmins) await syncDiscordAdminsSafe({ db, event })
     return noContent()
 })

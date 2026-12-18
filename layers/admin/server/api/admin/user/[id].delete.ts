@@ -27,5 +27,6 @@ export default adminEventHandler(async ({ event, session, db }) => {
         targetType: 'user',
         targetId: userId,
     })
+    if (target.role === 'admin') await syncDiscordAdminsSafe({ db, event })
     return result
 })
