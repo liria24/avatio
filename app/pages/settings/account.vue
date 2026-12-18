@@ -17,6 +17,9 @@ const PROVIDERS: Record<string, { name: string; icon: string }> = {
     twitter: { name: 'X (Twitter)', icon: 'mingcute:social-x-fill' },
     credential: { name: 'Email/Password', icon: 'mingcute:user-4-fill' },
 }
+const visibleLinkedAccounts = computed(() =>
+    (linkedAccounts.value ?? []).filter((account) => account.providerId !== 'discord'),
+)
 const sessionCards = computed(() =>
     [
         {
@@ -81,7 +84,7 @@ useSeo({ title: t('settings.title'), description: t('settings.description') })
             </h3>
             <UCard :ui="{ body: 'flex flex-col gap-6' }">
                 <div
-                    v-for="account in linkedAccounts"
+                    v-for="account in visibleLinkedAccounts"
                     :key="account.providerId"
                     class="flex items-center gap-3"
                 >

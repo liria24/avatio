@@ -147,19 +147,19 @@
         ]
     },
     "triggers": {
-        "crons": ["0 22 * * *"]
+        "crons": ["0 22 * * *", "0 */6 * * *"]
     },
+    "oidc_tokens": [
+        {
+            "binding": "LIRIA_OIDC",
+            "audience": "https://discord.liria.me"
+        }
+    ],
     "version_metadata": {
         "binding": "CF_VERSION_METADATA"
     },
     "secrets": {
-        "required": [
-            "NUXT_BETTER_AUTH_SECRET",
-            "TWITTER_CLIENT_SECRET",
-            "BOOTH_PROXY_URL",
-            "LIRIA_DISCORD_ENDPOINT",
-            "LIRIA_DISCORD_ACCESS_TOKEN"
-        ]
+        "required": ["NUXT_BETTER_AUTH_SECRET", "TWITTER_CLIENT_SECRET", "BOOTH_PROXY_URL"]
     },
     "no_bundle": true,
     "rules": [

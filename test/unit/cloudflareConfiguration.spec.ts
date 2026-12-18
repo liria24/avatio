@@ -34,7 +34,7 @@ describe('reviewed Worker target configuration', () => {
                         },
                     ],
                 },
-                triggers: { crons: ['0 22 * * *'] },
+                triggers: { crons: ['0 22 * * *', '0 */6 * * *'] },
                 compatibility_date: '2026-05-26',
                 compatibility_flags: [
                     'no_handle_cross_request_promise_resolution',
@@ -72,6 +72,12 @@ describe('reviewed Worker target configuration', () => {
         })
         expect(dev.secrets.required).toEqual(getRequiredSecretsForStage('development'))
         expect(prod.secrets.required).toEqual(getRequiredSecretsForStage('production'))
+        expect(prod.secrets.required).not.toContain('LIRIA_DISCORD_ENDPOINT')
+        expect(prod.secrets.required).not.toContain('LIRIA_DISCORD_ACCESS_TOKEN')
+        expect('oidc_tokens' in prod ? prod.oidc_tokens : undefined).toEqual([
+            { binding: 'LIRIA_OIDC', audience: 'https://discord.liria.me' },
+        ])
+        expect('oidc_tokens' in dev).toBe(false)
         expect(Object.keys(dev.vars).some((name) => /ANALYTICS|SEARCH_CONSOLE/.test(name))).toBe(
             false,
         )

@@ -42,8 +42,17 @@ export const createAvatioAuthOptions = ({ runtimeConfig }: ServerAuthContext) =>
     const config = getRuntimeStageConfig()
     const siteUrl = (runtimeConfig.public as { siteUrl?: unknown } | undefined)?.siteUrl
     const twitterClientSecret = getRuntimeEnvString('TWITTER_CLIENT_SECRET')
+    const discordClientId = getRuntimeEnvString('DISCORD_CLIENT_ID')
+    const discordClientSecret = getRuntimeEnvString('DISCORD_CLIENT_SECRET')
     const loadCacheAndDb = () =>
         Promise.all([import('./utils/edgeCache'), import('./utils/database')])
+    const syncDiscordAdminsAfterChange = async (event?: H3Event | null) => {
+        const [{ syncDiscordAdminsSafe }, { useDB }] = await Promise.all([
+            import('./utils/discord'),
+            import('./utils/database'),
+        ])
+        await syncDiscordAdminsSafe({ db: useDB(), event: event ?? undefined })
+    }
 
     return {
         ...authSchemaOptions,
@@ -88,8 +97,18 @@ export const createAvatioAuthOptions = ({ runtimeConfig }: ServerAuthContext) =>
         // Prerender initializes an anonymous session without a Worker/D1 binding.
         rateLimit: { ...authSchemaOptions.rateLimit, enabled: !import.meta.prerender },
         emailAndPassword: { enabled: Boolean(import.meta.dev) },
-        socialProviders:
-            config.twitterClientId && twitterClientSecret
+        account: {
+            ...authSchemaOptions.account,
+            accountLinking: {
+                enabled: true,
+                trustedProviders: ['discord'],
+                allowDifferentEmails: true,
+                disableImplicitLinking: true,
+                updateUserInfoOnLink: false,
+            },
+        },
+        socialProviders: {
+            ...(config.twitterClientId && twitterClientSecret
                 ? {
                       twitter: {
                           clientId: config.twitterClientId,
@@ -105,9 +124,41 @@ export const createAvatioAuthOptions = ({ runtimeConfig }: ServerAuthContext) =>
                           }),
                       },
                   }
-                : {},
+                : {}),
+            ...(discordClientId && discordClientSecret
+                ? {
+                      discord: {
+                          clientId: discordClientId,
+                          clientSecret: discordClientSecret,
+                          disableDefaultScope: true,
+                          scope: ['identify'],
+                          disableSignUp: true,
+                          disableImplicitSignUp: true,
+                          prompt: 'consent' as const,
+                      },
+                  }
+                : {}),
+        },
         hooks: {
             before: createAuthMiddleware(async (ctx) => {
+                const rawBody =
+                    ctx.body && typeof ctx.body === 'object'
+                        ? (ctx.body as Record<string, unknown>)
+                        : {}
+                const requestedProvider =
+                    typeof rawBody.provider === 'string'
+                        ? rawBody.provider.trim().toLowerCase()
+                        : undefined
+                if (ctx.path === '/sign-in/social' && requestedProvider === 'discord')
+                    throw new APIError('FORBIDDEN', { message: 'Discord sign-in is disabled.' })
+                if (ctx.path === '/link-social' && requestedProvider === 'discord') {
+                    const session = await getSessionFromCtx(ctx)
+                    if (!session?.user?.id)
+                        throw new APIError('UNAUTHORIZED', { message: 'Authentication required.' })
+                    if (session.user.role !== 'admin' || session.user.banned)
+                        throw new APIError('FORBIDDEN', { message: 'Admin privileges required.' })
+                    return
+                }
                 if (ctx.path !== '/update-user') return
                 const session = await getSessionFromCtx(ctx)
                 if (!session?.user?.id)
@@ -131,10 +182,6 @@ export const createAvatioAuthOptions = ({ runtimeConfig }: ServerAuthContext) =>
                         })
                     })
                 }
-                const rawBody =
-                    ctx.body && typeof ctx.body === 'object'
-                        ? (ctx.body as Record<string, unknown>)
-                        : {}
                 if ('name' in rawBody && rawBody.name !== undefined) {
                     if (
                         typeof rawBody.name !== 'string' ||
@@ -226,6 +273,8 @@ export const createAvatioAuthOptions = ({ runtimeConfig }: ServerAuthContext) =>
                     },
                     after: async (user) => {
                         const event = getCurrentEvent()
+                        if ('role' in user && user.role === 'admin')
+                            await syncDiscordAdminsAfterChange(event)
                         if (!event) return
                         const { EDGE_CACHE_TAGS, invalidateCacheResources } =
                             await import('./utils/edgeCache')
@@ -243,6 +292,29 @@ export const createAvatioAuthOptions = ({ runtimeConfig }: ServerAuthContext) =>
                             },
                             'better auth user delete',
                         )
+                    },
+                },
+            },
+            account: {
+                create: {
+                    before: async (account) => {
+                        if (account.providerId !== 'discord') return
+                        const { useDB } = await import('./utils/database')
+                        const owner = await useDB().query.users.findFirst({
+                            where: { id: { eq: account.userId } },
+                            columns: { role: true, banned: true },
+                        })
+                        if (!owner || owner.role !== 'admin' || owner.banned) return false
+                    },
+                    after: async (account) => {
+                        if (account.providerId !== 'discord') return
+                        await syncDiscordAdminsAfterChange(getCurrentEvent())
+                    },
+                },
+                delete: {
+                    after: async (account) => {
+                        if (account.providerId !== 'discord') return
+                        await syncDiscordAdminsAfterChange(getCurrentEvent())
                     },
                 },
             },

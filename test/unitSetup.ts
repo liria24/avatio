@@ -23,7 +23,15 @@ import { useSetupPointHistory } from '../app/composables/setupPointHistory'
 import * as setupComposePayload from '../app/utils/setupComposePayload'
 import * as setupDraftRecovery from '../app/utils/setupDraftRecovery'
 import * as setupDraftWriter from '../app/utils/setupDraftWriter'
-import { sendAdminDiscordMessage } from '../layers/admin/server/utils/discord'
+import {
+    isDiscordNotificationsEnabled,
+    isDiscordOAuthConfigured,
+    listActiveDiscordAdmins,
+    sendLiriaNotification,
+    syncDiscordAdmins,
+    syncDiscordAdminsSafe,
+    truncateRunes,
+} from '../server/utils/discord'
 import { sanitizeEmailHtml } from '../server/utils/email/sanitizeHtml'
 import { serverError } from '../server/utils/error'
 import {
@@ -66,16 +74,22 @@ Object.assign(
         httpUrlSchema,
         isSafeHttpUrl,
         isSafeInternalRedirect,
+        isDiscordNotificationsEnabled,
+        isDiscordOAuthConfigured,
+        listActiveDiscordAdmins,
         nextTick,
         onScopeDispose,
         prefixedI18nLocales,
         reactive,
         ref,
         sanitizeEmailHtml,
-        sendAdminDiscordMessage,
+        sendLiriaNotification,
         serverError,
         shallowRef,
+        syncDiscordAdmins,
+        syncDiscordAdminsSafe,
         toValue,
+        truncateRunes,
         useDebounceFn,
         useItemCategory,
         useManualRefHistory,

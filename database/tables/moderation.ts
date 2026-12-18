@@ -35,6 +35,8 @@ export const auditActionType = [
     'image_move',
     'image_delete',
     'image_cleanup',
+    'discord_admin_sync',
+    'discord_unlink',
 ] as const
 
 export const auditTargetType = [
@@ -207,3 +209,9 @@ export const emails = snakeCase.table(
         index('emails_status_idx').on(table.isRead, table.isArchived),
     ],
 )
+
+export const integrationSyncStates = snakeCase.table('integration_sync_states', {
+    key: text().primaryKey(),
+    revision: integer().default(0).notNull(),
+    updatedAt: timestamp().default(now).notNull(),
+})

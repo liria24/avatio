@@ -78,9 +78,10 @@ try {
             { ...config.vars, AVATIO_SOURCE_SHA: sourceSha },
             1,
             false,
-            ['0 22 * * *'],
+            ['0 22 * * *', '0 */6 * * *'],
         ],
     )
+    if (mode === 'production') assert.deepEqual(generated.oidc_tokens, config.oidc_tokens)
     assert.deepEqual(generated.assets.run_worker_first, config.assets.run_worker_first)
     assert.deepEqual(
         [
@@ -323,6 +324,7 @@ try {
             queueResult.explicitAcks.includes('stale-lease'),
     )
     assert.equal((await worker.scheduled({ cron: '0 22 * * *' })).outcome, 'ok')
+    assert.equal((await worker.scheduled({ cron: '0 */6 * * *' })).outcome, 'ok')
     const changelogsRes = await req('/changelogs')
     assert.equal(changelogsRes.status, 200)
     const changelogsHtml = await changelogsRes.text()

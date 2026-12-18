@@ -1,9 +1,17 @@
 import { useServerFiles } from 'nuxt-files-sdk/runtime'
 
-import { sendAdminDiscordMessage } from '../layers/admin/server/utils/discord'
 import { requireAdminSession } from '../layers/admin/server/utils/session'
 import createAuditLog from '../server/utils/createAuditLog'
 import { searchText } from '../server/utils/database'
+import {
+    isDiscordNotificationsEnabled,
+    isDiscordOAuthConfigured,
+    listActiveDiscordAdmins,
+    sendLiriaNotification,
+    syncDiscordAdmins,
+    syncDiscordAdminsSafe,
+    truncateRunes,
+} from '../server/utils/discord'
 import { sanitizeEmailHtml } from '../server/utils/email/sanitizeHtml'
 import { serverError } from '../server/utils/error'
 import { assertSessionNotBanned } from '../server/utils/eventHandler'
@@ -39,11 +47,17 @@ Object.assign(globalThis, constants, {
     httpUrlSchema,
     isSafeHttpUrl,
     isSafeInternalRedirect,
+    isDiscordNotificationsEnabled,
+    isDiscordOAuthConfigured,
+    listActiveDiscordAdmins,
     prefixedI18nLocales,
     requireAdminSession,
     sanitizeEmailHtml,
     searchText,
-    sendAdminDiscordMessage,
+    sendLiriaNotification,
     serverError,
+    syncDiscordAdmins,
+    syncDiscordAdminsSafe,
+    truncateRunes,
     useServerFiles,
 })
