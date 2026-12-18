@@ -28,6 +28,8 @@ const auditActionLabels: Record<AuditActionType, string> = {
     image_move: 'Moved image',
     image_delete: 'Deleted image',
     image_cleanup: 'Cleaned up image',
+    discord_admin_sync: 'Synced Discord admins',
+    discord_unlink: 'Unlinked Discord account',
 }
 
 const { data, refresh } = await useFetch('/api/admin/audit-log', {

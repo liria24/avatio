@@ -36,9 +36,10 @@ const dominantColor = computed(() => firstImage.value?.themeColors?.[0] || '')
                 :src="firstImage!.url"
                 :alt="setup.name"
                 :width="firstImage!.width"
-                :height="firstImage!.height"
-                sizes="50vw sm:33vw lg:360px"
-                :loading="index < 2 ? 'eager' : 'lazy'"
+                :height="Math.min(firstImage!.height, Math.round(firstImage!.width * 1.25))"
+                sizes="xs:50vw sm:50vw md:33vw lg:348px"
+                :preload="index === 0 ? { fetchPriority: 'high' } : false"
+                :loading="index < 6 ? 'eager' : 'lazy'"
                 :fetchpriority="index === 0 ? 'high' : undefined"
                 format="avif"
                 quality="80"
@@ -98,6 +99,8 @@ const dominantColor = computed(() => firstImage.value?.themeColors?.[0] || '')
                                 icon="mingcute:user-3-fill"
                                 aria-hidden="true"
                                 size="2xs"
+                                loading="lazy"
+                                decoding="async"
                                 class="shrink-0"
                             />
                             <span class="text-muted truncate text-xs">{{ setup.user.name }}</span>

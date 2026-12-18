@@ -33,6 +33,20 @@ registerEndpoint('/api/admin/config', () => ({
     ],
 }))
 registerEndpoint('/api/admin/items', () => ({ data: [item('Alpha'), item('Beta')] }))
+registerEndpoint('/api/admin/discord', () => ({
+    oauthEnabled: true,
+    notificationsEnabled: true,
+    linkedAccount: null,
+    syncedAdmins: [
+        {
+            userId: 'admin-1',
+            username: 'admin_one',
+            name: 'Admin One',
+            discordUserId: '123456789012345678',
+        },
+    ],
+    syncState: { revision: 3, updatedAt: '2026-12-18T12:00:00.000Z' },
+}))
 for (const id of ['Alpha', 'Beta'])
     registerEndpoint(`/api/admin/items/${id}`, {
         method: 'PATCH',
@@ -70,6 +84,9 @@ it('labels repeated controls and focuses added, failed, and remaining override r
         wrapper.get('[data-override-id="Alpha"] [role="combobox"]').attributes('aria-label'),
     ).toBe('Category for Alpha')
     expect(wrapper.find('input[aria-label="BOOTH shop name"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Discord / Liria Bot')
+    expect(wrapper.text()).toContain('Link Discord')
+    expect(wrapper.text()).toContain('Revision: 3')
     expect(wrapper.findAll('[aria-pressed="true"]').map((b) => b.text())).toContain('Allow')
     await wrapper
         .findAll('button')

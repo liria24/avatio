@@ -78,9 +78,10 @@ try {
             { ...config.vars, AVATIO_SOURCE_SHA: sourceSha },
             1,
             false,
-            ['0 22 * * *'],
+            ['0 22 * * *', '0 */6 * * *'],
         ],
     )
+    if (mode === 'production') assert.deepEqual(generated.oidc_tokens, config.oidc_tokens)
     assert.deepEqual(generated.assets.run_worker_first, config.assets.run_worker_first)
     assert.deepEqual(
         [
@@ -204,8 +205,22 @@ try {
     for (const path of ['/', '/en']) {
         const res = await req(path, { redirect: 'error' })
         assert.equal(res.status, 200)
+        assert.equal(
+            res.headers.get('set-cookie'),
+            null,
+            `Expected no Set-Cookie on anonymous ${path}`,
+        )
+        assert.match(res.headers.get('cloudflare-cdn-cache-control') ?? '', /\bpublic\b/)
         assert.ok(res.headers.get('content-type')?.includes('text/html'))
         const html = await res.text()
+        assert.ok(
+            !html.includes('@font-face'),
+            `Expected no hoisted inline @font-face CSS on ${path}`,
+        )
+        assert.ok(
+            Buffer.byteLength(html, 'utf8') < 200_000,
+            `Expected uncompressed SSR HTML < 200 KB on ${path}`,
+        )
         assert.ok(html.includes('__nuxt') && /data-ssr=["']true["']/.test(html))
         const canonical = [...html.matchAll(/<link\b[^>]*>/g)].filter(([t]) =>
             /rel="canonical"/.test(t),
@@ -309,6 +324,7 @@ try {
             queueResult.explicitAcks.includes('stale-lease'),
     )
     assert.equal((await worker.scheduled({ cron: '0 22 * * *' })).outcome, 'ok')
+    assert.equal((await worker.scheduled({ cron: '0 */6 * * *' })).outcome, 'ok')
     const changelogsRes = await req('/changelogs')
     assert.equal(changelogsRes.status, 200)
     const changelogsHtml = await changelogsRes.text()

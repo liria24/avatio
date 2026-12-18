@@ -89,7 +89,7 @@ const collectReferencedKeys = async (db: ReturnType<typeof useDB>, baseUrl: URL)
 }
 
 const formatListField = (name: string, lines: string[]) =>
-    lines.length ? [{ name, value: lines.join('\n').slice(0, 1024), inline: false }] : []
+    lines.length ? [{ name, value: truncateRunes(lines.join('\n'), 1024), inline: false }] : []
 
 export const runCleanupJob = async ({
     dryRun = false,
@@ -290,38 +290,31 @@ export const runCleanupJob = async ({
 
     const message = 'Cleanup completed.'
     if (allImages.length > 0)
-        await sendAdminDiscordMessage({
-            embeds: [
+        await sendLiriaNotification({
+            topic: 'cleanup',
+            severity: failedDeletes.length > 0 || backupFailures.length > 0 ? 'warning' : 'success',
+            title: `Avatio Data Cleanup [${stage}]`,
+            body: message,
+            url: `${stageConfig.siteUrl}/admin`,
+            timestamp: new Date().toISOString(),
+            fields: [
+                { name: 'Total Processed', value: String(allImages.length), inline: true },
+                { name: 'Backed Up', value: String(backedUp.length), inline: true },
                 {
-                    title: `Avatio Data Cleanup [${stage}]`,
-                    description: message,
-                    color: 0xeeeeee,
-                    timestamp: new Date().toISOString(),
-                    fields: [
-                        { name: 'Total Processed', value: String(allImages.length), inline: true },
-                        { name: 'Backed Up', value: String(backedUp.length), inline: true },
-                        {
-                            name: 'Successfully Deleted',
-                            value: String(deleteResults.results.length),
-                            inline: true,
-                        },
-                        { name: 'Failed', value: String(failedDeletes.length), inline: true },
-                        ...formatListField('Skipped Because Backup Failed', backupFailed),
-                        ...formatListField(
-                            'Backup Failed',
-                            backupFailures.map((f) => `${f.key}: ${f.error}`),
-                        ),
-                        ...formatListField(
-                            'Failed Images',
-                            failedDeletes.map((f) => `${f.key}: ${f.error}`),
-                        ),
-                    ],
-                    author: {
-                        name: 'Avatio',
-                        url: 'https://avatio.me',
-                        icon_url: 'https://avatio.me/icon_outlined.png',
-                    },
+                    name: 'Successfully Deleted',
+                    value: String(deleteResults.results.length),
+                    inline: true,
                 },
+                { name: 'Failed', value: String(failedDeletes.length), inline: true },
+                ...formatListField('Skipped Because Backup Failed', backupFailed),
+                ...formatListField(
+                    'Backup Failed',
+                    backupFailures.map((f) => `${f.key}: ${f.error}`),
+                ),
+                ...formatListField(
+                    'Failed Images',
+                    failedDeletes.map((f) => `${f.key}: ${f.error}`),
+                ),
             ],
         }).catch((error) => cleanupLog.error('Failed to send Discord notification:', error))
 

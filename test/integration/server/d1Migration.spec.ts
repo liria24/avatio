@@ -790,4 +790,19 @@ describe('D1 migrations and schema contracts', () => {
             diffSchema(getExpectedSchema(authSchemaOptions, { usePlural: true }), actual),
         ).toEqual([])
     })
+
+    it('creates integration_sync_states with monotonic atomic revision upserts', () => {
+        const sqlite = open()
+        expect(
+            qOne(
+                sqlite,
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'integration_sync_states'",
+            ),
+        ).toEqual({ name: 'integration_sync_states' })
+        const upsert = sqlite.prepare(
+            "INSERT INTO integration_sync_states (key, revision, updated_at) VALUES ('liria_discord_admins', 1, 100) ON CONFLICT(key) DO UPDATE SET revision = integration_sync_states.revision + 1, updated_at = 200 RETURNING revision",
+        )
+        expect(upsert.get()).toEqual({ revision: 1 })
+        expect(upsert.get()).toEqual({ revision: 2 })
+    })
 })

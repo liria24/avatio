@@ -21,7 +21,7 @@ export const ADMIN_AUDIT_LOG_API_DEFAULT_LIMIT = 24
 export const SETUP_SEARCH_PER_PAGE = 50
 export const USER_SETUPS_LIST_PER_PAGE = 50
 export const BOOKMARKS_LIST_PER_PAGE = 50
-export const LATEST_SETUPS_LIST_PER_PAGE = 24
+export const LATEST_SETUPS_LIST_PER_PAGE = 12
 
 // Booth category map
 export const BOOTH_CATEGORY_MAP: Record<number, ItemCategory> = {
@@ -38,3 +38,4 @@ export const RATE_LIMIT_SESSION = 200
 
 // Image uploads
 export const IMAGE_UPLOAD_PATHS = ['setup', 'avatar'] as const
+export const IMMUTABLE_IMAGE_CACHE_CONTROL = 'public, max-age=31536000, immutable'

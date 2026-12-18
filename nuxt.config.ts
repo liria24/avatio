@@ -4,7 +4,7 @@ import { useNuxt } from '@nuxt/kit'
 import type { NitroConfig } from 'nitro/types'
 import { defineOrganization } from 'nuxt-schema-org/schema'
 import type { RouteRuleConfig } from 'nuxt/schema'
-import { withLeadingSlash } from 'ufo'
+import { withLeadingSlash, withoutTrailingSlash } from 'ufo'
 
 import { getBuildEnvironment } from './config/build.ts'
 import { getNitroCloudflareConfig } from './config/cloudflare.ts'
@@ -38,6 +38,7 @@ const normalizeRuntimeConfigForVitest = () => {
 
 const baseRouteRules: Record<string, RouteRuleConfig> = {
     '/admin/**': { appLayout: 'dashboard', auth: { user: { role: 'admin' } } },
+    '/login': { auth: { only: 'guest', redirectTo: '/' } },
     '/on-maintenance': { prerender: true },
     '/setup': { redirect: '/' },
     '/setup/edit': { redirect: '/setup/compose' },
@@ -58,6 +59,19 @@ const routeRules: Record<string, RouteRuleConfig> = {
                         ...(typeof config.redirect === 'string'
                             ? { redirect: withLeadingSlash(`${locale}${config.redirect}`) }
                             : {}),
+                        ...(typeof config.auth === 'object' &&
+                        config.auth &&
+                        'redirectTo' in config.auth &&
+                        typeof config.auth.redirectTo === 'string'
+                            ? {
+                                  auth: {
+                                      ...config.auth,
+                                      redirectTo: withoutTrailingSlash(
+                                          withLeadingSlash(`${locale}${config.auth.redirectTo}`),
+                                      ),
+                                  },
+                              }
+                            : {}),
                     },
                 ]),
         ),
@@ -69,6 +83,7 @@ export default defineNuxtConfig({
     future: { compatibilityVersion: 5 },
     // The ownerWarning Vapor trial crashes in @comark/vue's VDOM-only slot transform.
     vue: { vapor: false },
+    features: { inlineStyles: false },
     devtools: { timeline: { enabled: true } },
     devServer: { port: 3000 },
 
@@ -254,7 +269,7 @@ export default defineNuxtConfig({
                 name: 'Noto Sans JP',
                 provider: 'google',
                 global: true,
-                weights: [400, 500, 700, 800],
+                weights: ['400 800'],
             },
         ],
     },
@@ -263,6 +278,7 @@ export default defineNuxtConfig({
         baseUrl: publicUrl,
         strategy: i18nRoutingStrategy,
         defaultLocale: defaultI18nLocale,
+        detectBrowserLanguage: false,
         locales: [
             {
                 code: 'en',
@@ -339,8 +355,6 @@ export default defineNuxtConfig({
         provider: 'cloudflare',
         cloudflare: { baseURL: publicUrl },
         screens: {
-            mdIcon: 48,
-            lgIcon: 88,
             xs: 320,
             sm: 640,
             md: 768,
@@ -449,6 +463,11 @@ export default defineNuxtConfig({
     },
 
     $production: {
-        nitro: { scheduledTasks: { '0 22 * * *': ['job:report', 'job:cleanup'] } },
+        nitro: {
+            scheduledTasks: {
+                '0 22 * * *': ['job:report', 'job:cleanup'],
+                '0 */6 * * *': ['job:sync-discord-admins'],
+            },
+        },
     },
 })

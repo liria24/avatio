@@ -1,56 +1,84 @@
 import { and, eq, gte, lt } from 'drizzle-orm'
 import { feedbacks, setupReports, userReports } from '~~/database/schema'
 
-interface DiscordEmbed {
-    title?: string
-    description?: string
-    timestamp?: string
-    color?: number
-    fields?: { name: string; value: string; inline: boolean }[]
-    author?: { name: string; url?: string; icon_url?: string }
-    footer?: { text: string }
-}
-
 const MAX_FEEDBACK_DETAIL_EMBEDS = 50
-const MAX_EMBEDS_PER_MESSAGE = 10
-const MAX_CHARS_PER_MESSAGE = 5_500
 const MAX_REPORT_MESSAGES = 5
+const MAX_REPORT_BODY_RUNES = 3_500
+const MAX_FEEDBACK_COMMENT_RUNES = 450
 
-const truncate = (value: string, max: number) =>
-    value.length > max ? `${value.slice(0, max - 1)}…` : value
+export const buildReportNotifications = ({
+    stage,
+    siteUrl,
+    now,
+    yesterday,
+    fields,
+    feedbacksData,
+    hasFetchError,
+}: {
+    stage: string
+    siteUrl: string
+    now: Date
+    yesterday: Date
+    fields: LiriaNotificationField[]
+    feedbacksData: { fingerprint: string | null; comment: string }[] | null
+    hasFetchError: boolean
+}): LiriaNotificationPayload[] => {
+    const fmt = (d: Date) => d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })
+    const allFields: LiriaNotificationField[] = [
+        ...fields,
+        { name: 'Period', value: `${fmt(yesterday)} -> ${fmt(now)}`, inline: false },
+    ]
+    const severity = hasFetchError ? 'warning' : 'info'
+    const baseTitle = `Avatio Daily Report [${stage}]`
+    const timestamp = now.toISOString()
+    const url = `${siteUrl}/admin/feedbacks`
 
-const embedCharLength = (embed: DiscordEmbed): number =>
-    (embed.title?.length ?? 0) +
-    (embed.description?.length ?? 0) +
-    (embed.footer?.text.length ?? 0) +
-    (embed.author?.name.length ?? 0) +
-    (embed.fields?.reduce((sum, f) => sum + f.name.length + f.value.length, 0) ?? 0)
-
-export const chunkDiscordEmbeds = (
-    embeds: DiscordEmbed[],
-    maxEmbeds = MAX_EMBEDS_PER_MESSAGE,
-    maxChars = MAX_CHARS_PER_MESSAGE,
-    maxMessages = MAX_REPORT_MESSAGES,
-): DiscordEmbed[][] => {
-    const batches: DiscordEmbed[][] = []
-    let current: DiscordEmbed[] = []
-    let currentChars = 0
-
-    for (const embed of embeds) {
-        const chars = embedCharLength(embed)
-        if (
-            current.length > 0 &&
-            (current.length >= maxEmbeds || currentChars + chars > maxChars)
-        ) {
-            batches.push(current)
-            current = []
-            currentChars = 0
-        }
-        current.push(embed)
-        currentChars += chars
+    const feedbackLines = (feedbacksData ?? []).map(
+        (f) =>
+            `- [${truncateRunes(f.fingerprint || 'unknown', 64)}] ${truncateRunes(f.comment, MAX_FEEDBACK_COMMENT_RUNES).replace(/\s+/g, ' ')}`,
+    )
+    if (!feedbackLines.length) {
+        return [
+            {
+                topic: 'report',
+                severity,
+                title: baseTitle,
+                url,
+                fields: allFields,
+                timestamp,
+            },
+        ]
     }
-    if (current.length) batches.push(current)
-    return batches.slice(0, maxMessages)
+
+    const bodyChunks: string[] = []
+    let currentLines: string[] = []
+    let currentRunes = 0
+    for (const line of feedbackLines) {
+        const lineRunes = Array.from(line).length
+        const nextRunes = currentRunes + (currentLines.length ? 1 : 0) + lineRunes
+        if (currentLines.length > 0 && nextRunes > MAX_REPORT_BODY_RUNES) {
+            bodyChunks.push(currentLines.join('\n'))
+            currentLines = []
+            currentRunes = 0
+        }
+        currentLines.push(line)
+        currentRunes += (currentLines.length > 1 ? 1 : 0) + lineRunes
+    }
+    if (currentLines.length) bodyChunks.push(currentLines.join('\n'))
+
+    const limitedChunks = bodyChunks.slice(0, MAX_REPORT_MESSAGES)
+    return limitedChunks.map((body, index) => ({
+        topic: 'report',
+        severity,
+        title:
+            limitedChunks.length > 1
+                ? `${baseTitle} (${index + 1}/${limitedChunks.length})`
+                : baseTitle,
+        body,
+        url,
+        ...(index === 0 ? { fields: allFields } : {}),
+        timestamp,
+    }))
 }
 
 export const runReportJob = async ({
@@ -59,7 +87,8 @@ export const runReportJob = async ({
     actorUserId?: string | null
 } = {}) => {
     const db = useDB()
-    const stage = getRuntimeStageConfig().production ? 'production' : 'development'
+    const stageConfig = getRuntimeStageConfig()
+    const stage = stageConfig.production ? 'production' : 'development'
     const reportLog = logger('/api/admin/job/report')
     const now = new Date()
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
@@ -168,31 +197,26 @@ export const runReportJob = async ({
 
     let messagesSent = false
     if (fields.length > 0) {
-        const fmt = (d: Date) => d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })
-        const allEmbeds: DiscordEmbed[] = [
-            {
-                title: `Avatio Report [${stage}]`,
-                color: 0xeeeeee,
-                timestamp: now.toISOString(),
-                fields,
-                author: {
-                    name: 'Avatio',
-                    url: 'https://avatio.me',
-                    icon_url: 'https://avatio.me/icon_outlined.png',
-                },
-                footer: { text: `Period: ${fmt(yesterday)} -> ${fmt(now)}` },
-            },
-            ...(feedbacksData ?? []).map((f) => ({
-                description: truncate(f.comment, 450),
-                timestamp: f.createdAt.toISOString(),
-                color: 0xeeeeee,
-                author: { name: truncate(f.fingerprint || 'unknown', 64) },
-            })),
-        ]
-        const batches = chunkDiscordEmbeds(allEmbeds)
+        const hasFetchError = [
+            feedbackCount,
+            setupReportCount,
+            userReportCount,
+            feedbacksData,
+            setupReportsData,
+            userReportsData,
+        ].some((value) => value === null)
+        const notifications = buildReportNotifications({
+            stage,
+            siteUrl: stageConfig.siteUrl,
+            now,
+            yesterday,
+            fields,
+            feedbacksData,
+            hasFetchError,
+        })
         try {
-            for (const embeds of batches) {
-                if (await sendAdminDiscordMessage({ embeds })) messagesSent = true
+            for (const notification of notifications) {
+                if (await sendLiriaNotification(notification)) messagesSent = true
             }
         } catch (error) {
             throw serverError.internalServerError({

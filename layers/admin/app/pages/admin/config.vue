@@ -50,9 +50,10 @@ const admissionForm = useForm({
 const categoryOverrides = useTemplateRef<{ reset: (items: AdminCatalogItemView[]) => void }>(
     'categoryOverrides',
 )
+const discordConfig = useTemplateRef<{ refresh: () => Promise<void> }>('discordConfig')
 
 const reset = async () => {
-    await Promise.all([refresh(), refreshOverrides()])
+    await Promise.all([refresh(), refreshOverrides(), discordConfig.value?.refresh()])
     admissionForm.reset({ providers: cloneAdmissions(data.value?.providerAdmissions ?? []) })
     categoryOverrides.value?.reset(overrideResponse.value?.data ?? [])
 }
@@ -147,6 +148,7 @@ useSeo({ title: 'Admin - Config' })
                         disabled
                     />
                 </UPageCard>
+                <AdminConfigDiscord ref="discordConfig" />
                 <form
                     id="provider-admission-form"
                     class="contents"
